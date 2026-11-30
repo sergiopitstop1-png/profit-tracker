@@ -31,6 +31,7 @@ import PromoBonusPanel, { PromoScadenze } from './PromoBonus'   // 05/10/2026: t
 import SelectCercabile from './SelectCercabile'   // 30/10/2026: menu wallet/book con ricerca mentre scrivi
 import MailCriticheOkVisto from './MailCriticheOkVisto'   // 22/10/2026: popup mail critiche (inibizione bonus, conto sospeso, KYC) finché non premi «Ok visto» (solo admin)
 import PromoNuovePopup from './PromoNuovePopup'   // 14/10/2026: popup promo segnalate nuove, finché non premi «Ok visto» (solo admin)
+import RicaricheSim from './RicaricheSim'   // 30/11/2026: ricariche SIM tutte insieme
 import PreparaAnno from './PreparaAnno'   // 28/11/2026: contabilità dell'anno nuovo
 import PeriodiTab from './PeriodiTab'   // 28/11/2026: periodi per anno e archivio
 import SceltaData from './SceltaData'   // 14/10/2026: calendario unico per scegliere le date (rimandi)
@@ -6996,6 +6997,50 @@ if (nota === null) return
     })
   }
 
+  // 30/11/2026: ricariche SIM. Per ogni riga fa gli stessi 3 passi del prelievo esterno (saldo, transazione, contabilità).
+  // Se un passo fallisce annulla quella riga e si ferma. Ritorna gli id delle righe registrate.
+  async function registraRicaricheSim(righe) {
+    const fatte = []
+    for (const riga of righe) {
+      const wallet = wallets.find((w) => String(w.id) === String(riga.wallet_id))
+      if (!wallet) return { fatte, errore: 'wallet non trovato' }
+      const importo = riga.importo
+      const chi = `${wallet.nome} (${wallet.intestatario}), ${formatCurrency(importo)}`
+      const riferimento = `wallet:${wallet.id}:${wallet.nome}:${wallet.intestatario} -> esterno`
+
+      const rMov = await muoviSaldo('wallets', wallet.id, -importo)
+      if (rMov.error) return { fatte, errore: `${chi}: ${rMov.error.message}. Prima di riprovare controlla il saldo di questo wallet.` }
+
+      // annulla quello che è già stato scritto per questa riga e compone il messaggio
+      const annulla = async (motivo, txId) => {
+        if (txId) {
+          const del = await supabase.from('transactions').delete().eq('id', txId)
+          if (del.error) return `${chi}: ${motivo}. ATTENZIONE: la transazione è rimasta senza voce in contabilità e il saldo è già scalato: eliminala dall'elenco e ricontrolla il saldo.`
+        }
+        const undo = await muoviSaldo('wallets', wallet.id, importo)
+        if (undo.error) {
+          applyLocalWalletSaldo(wallet.id, rMov.saldo)
+          return `${chi}: ${motivo}. ATTENZIONE: il saldo non è stato ripristinato, controllalo.`
+        }
+        applyLocalWalletSaldo(wallet.id, undo.saldo)
+        return `${chi}: ${motivo}. Questa riga è stata annullata.`
+      }
+
+      const rTx = await salvaLogTransazione({ tipo: 'preleva', importo, riferimento, note: 'sim', azione: 'wallet_to_external', categoria_spesa: 'Attività Lavorativa' })
+      if (rTx.error) return { fatte, errore: await annulla(rTx.error.message) }
+      const rSpesa = await salvaSpesaGestione({ importo, riferimento, note: 'sim' })
+      if (rSpesa.error) return { fatte, errore: await annulla(rSpesa.error.message, rTx.data.id) }
+
+      applyLocalWalletSaldo(wallet.id, rMov.saldo)
+      applyLocalNuovaTransazione(rTx.data)
+      applyLocalNuovaContabilita(rSpesa.data)
+      setSpeseCategoriaMese((prev) => [rTx.data, ...prev])
+      setTotaleEsterni((prev) => prev + importo)
+      fatte.push(riga.id)
+    }
+    return { fatte, errore: null }
+  }
+
   async function handleTransaction(e) {
     e.preventDefault()
     const importo = Number(txForm.importo)
@@ -10996,7 +11041,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
         {activeTab === 'transactions' && (
           <div style={tabContent}>
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-              <div style={panelForm}>
+              <div style={{ ...panelForm, overflow: 'visible' }}>
                 <div style={panelHeader}><div><h2 style={panelTitle}>Nuova transazione</h2><p style={panelSubtitle}>Versa, preleva esterno e trasferisci tra wallet</p></div></div>
                 <form onSubmit={handleTransaction}>
                   <select name='tipo' value={txForm.tipo} onChange={handleTransactionChange} style={input}><option value=''>Tipo transazione</option><option value='versa'>Versa</option><option value='preleva'>Preleva</option><option value='trasferisci'>Trasferisci</option></select>
@@ -11007,6 +11052,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
                   <textarea name='note' value={txForm.note} onChange={handleTransactionChange} placeholder='Nota opzionale' style={textarea} />
                   <button style={primaryButtonGreen} type='submit'>Esegui transazione</button>
                 </form>
+                <RicaricheSim wallets={walletsOrdinati} etichetta={getEntityLabel} onRegistra={registraRicaricheSim} />
                 <div style={hintBox}>Guadagno dell'anno = cassa attuale + prelievi esterni dell'anno − cassa di apertura dell'anno</div>
               </div>
 
