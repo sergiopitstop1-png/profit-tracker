@@ -818,6 +818,21 @@ export default function ProfilazioniMiratePanel({ books, terminato, gruppi, setG
                 </div>
                 {inModifica && editor}
                 {t.k === 'casino live' && !edit && pannelloMescola}
+                {t.k === 'casino live' && !chiusa && !edit && (
+                  <details style={{ marginTop: 8, fontSize: 12, color: '#cbd5e1' }}>
+                    <summary style={{ cursor: 'pointer' }}>Verifica intestatari per disponibilità fondi (3 gruppi)</summary>
+                    {Array.from({ length: Math.ceil(dellaSezione.length / 3) }, (_, i) => {
+                      const blocco = dellaSezione.slice(i * 3, i * 3 + 3).map(r => r.g)
+                      const conti = blocco.flatMap(g => (g.conti || []).map(id => bookDi(id)))
+                      const duplicati = personeDoppie(conti)
+                      const mancanti = conti.filter(b => !b || !normNome(b.intestatario)).length
+                      return <div key={i} style={{ marginTop: 6 }}>
+                        <b>{blocco.map(g => g.nome).join(' / ')}</b>
+                        <div>{duplicati.length ? 'Intestatari ripetuti: ' + duplicati.map(d => d.persona + ' (' + d.conti.length + ')').join(', ') : 'Nessun duplicato rilevato'}{mancanti ? ' · Intestatari non verificabili: ' + mancanti : ''}</div>
+                      </div>
+                    })}
+                  </details>
+                )}
                 {!chiusa && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
                     {dellaSezione.length === 0 && !inModifica && <div style={{ fontSize: 12, color: '#94a3b8' }}>{t.vuoto}</div>}
