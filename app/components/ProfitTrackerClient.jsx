@@ -6999,7 +6999,35 @@ if (nota === null) return
 
   // 30/11/2026: ricariche SIM. Per ogni riga fa gli stessi 3 passi del prelievo esterno (saldo, transazione, contabilità).
   // Se un passo fallisce annulla quella riga e si ferma. Ritorna gli id delle righe registrate.
-  async function registraRicaricheSim(righe) {
+  // Se è scelta una voce «Spese Sim» di Contabilità (voceId), alla fine la scala del totale registrato.
+  async function registraRicaricheSim(righe, voceId) {
+    const esito = await salvaRicaricheSim(righe)
+    const totale = righe.filter((r) => esito.fatte.includes(r.id)).reduce((t, r) => t + Math.round(r.importo * 100), 0) / 100
+    if (!voceId || !totale) return esito
+    return { ...esito, voce: await scalaVoceSim(voceId, totale) }
+  }
+
+  // Le spese in Contabilità sono negative: -167 con 10 € di ricariche diventa -157. Non va mai sopra lo zero.
+  // Rilegge la riga dal database e scrive solo se nel frattempo non è cambiata. Lo stato (Prev./Fatto) non si tocca.
+  async function scalaVoceSim(voceId, totale) {
+    const manuale = `Voce «Spese Sim» NON scalata: togli ${formatCurrency(totale)} a mano in Contabilità`
+    try {
+      const letta = await supabase.from('stime_cassa').select('id,importo,stato').eq('id', voceId).single()
+      if (letta.error) return { ok: false, testo: `${manuale} (${letta.error.message}).` }
+      if (letta.data.stato !== 'previsto') return { ok: false, testo: `${manuale} se serve (la riga non è più in «Prev.»).` }
+      const prima = Number(letta.data.importo || 0)
+      const dopo = Math.min(0, Math.round((prima + totale) * 100)) / 100
+      const scritta = await supabase.from('stime_cassa').update({ importo: dopo }).eq('id', voceId).eq('importo', letta.data.importo).select()
+      if (scritta.error || !scritta.data?.length) return { ok: false, testo: `${manuale}${scritta.error ? ` (${scritta.error.message})` : ' (la riga è cambiata nel frattempo)'}.` }
+      setStimeCassa((prev) => prev.map((r) => (r.id === voceId ? { ...r, importo: dopo } : r)))
+      const oltre = Math.round((prima + totale) * 100) / 100
+      return { ok: true, testo: `Voce «Spese Sim»: da ${formatCurrency(prima)} a ${formatCurrency(dopo)}.${oltre > 0 && prima <= 0 ? ` Hai superato il previsto di ${formatCurrency(oltre)}.` : ''}` }
+    } catch (e) {
+      return { ok: false, testo: `Non so se la voce «Spese Sim» è stata scalata (${e.message}): controllala in Contabilità.` }
+    }
+  }
+
+  async function salvaRicaricheSim(righe) {
     const fatte = []
     for (const riga of righe) {
       const wallet = wallets.find((w) => String(w.id) === String(riga.wallet_id))
@@ -11052,7 +11080,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
                   <textarea name='note' value={txForm.note} onChange={handleTransactionChange} placeholder='Nota opzionale' style={textarea} />
                   <button style={primaryButtonGreen} type='submit'>Esegui transazione</button>
                 </form>
-                <RicaricheSim wallets={walletsOrdinati} etichetta={getEntityLabel} onRegistra={registraRicaricheSim} />
+                <RicaricheSim wallets={walletsOrdinati} etichetta={getEntityLabel} onRegistra={registraRicaricheSim} stimeCassa={stimeCassa} meseCorrente={meseCorrenteKey} />
                 <div style={hintBox}>Guadagno dell'anno = cassa attuale + prelievi esterni dell'anno − cassa di apertura dell'anno</div>
               </div>
 

@@ -1,7 +1,8 @@
 'use client'
 // 30/11/2026 — Ricariche SIM tutte insieme: per ogni riga si scelgono solo importo e wallet.
 // Il resto è fisso (prelievo da wallet verso esterno, «Attività Lavorativa», nota «sim»).
-// Il salvataggio è nel genitore: onRegistra(righe) → { fatte: [id registrati], errore: testo | null }.
+// Si può scalare il totale dalla voce «Spese Sim» di Contabilità (righe in «Prev.», dal mese corrente in poi).
+// Il salvataggio è nel genitore: onRegistra(righe, voceId) → { fatte: [id registrati], errore: testo | null, voce?: { ok, testo } }.
 import React, { useRef, useState } from 'react'
 import SelectCercabile from './SelectCercabile'
 import { input, primaryButtonGreen, secondaryButton, tinyRedButton } from './styles'
@@ -16,13 +17,26 @@ export function inCentesimi(testo) {
   return c > 0 ? c : null
 }
 
-export default function RicaricheSim({ wallets, etichetta, onRegistra }) {
+const chiaveMese = (v) => `${v.anno}-${String(v.mese).padStart(2, '0')}`
+const nomeMese = (v) => new Date(Number(v.anno), Number(v.mese) - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })
+
+export function vociSim(stimeCassa, meseCorrente) {
+  return (stimeCassa || [])
+    .filter((v) => String(v.voce || '').trim().toLowerCase().replace(/\s+/g, ' ') === 'spese sim' && v.stato === 'previsto' && Number(v.importo) < 0 && chiaveMese(v) >= meseCorrente)
+    .sort((a, b) => chiaveMese(a).localeCompare(chiaveMese(b)))
+}
+
+export default function RicaricheSim({ wallets, etichetta, onRegistra, stimeCassa, meseCorrente }) {
   const prossimoId = useRef(2)
   const occupato = useRef(false)   // blocca il doppio clic
   const [aperto, setAperto] = useState(false)
   const [righe, setRighe] = useState([{ id: 1, importo: '', wallet_id: '' }])
   const [salvando, setSalvando] = useState(false)
   const [esito, setEsito] = useState(null)   // { ok, testo }
+
+  const [sceltaVoce, setSceltaVoce] = useState(null)   // null = la prima disponibile · '' = non scalare
+  const voci = vociSim(stimeCassa, meseCorrente)
+  const voce = sceltaVoce === '' ? null : voci.find((v) => String(v.id) === sceltaVoce) || voci[0] || null
 
   const nuovaRiga = (importo = '') => ({ id: prossimoId.current++, importo, wallet_id: '' })
   const cambia = (id, campo, valore) => { setEsito(null); setRighe((p) => p.map((r) => (r.id === id ? { ...r, [campo]: valore } : r))) }
@@ -47,22 +61,25 @@ export default function RicaricheSim({ wallets, etichetta, onRegistra }) {
   async function registra() {
     if (!pronto || occupato.current) return
     const elenco = riepilogo.map((v) => `• ${v.nome}: ${euro(v.uscita)}`).join('\n')
-    if (!window.confirm(`Registro ${complete.length} ${complete.length === 1 ? 'ricarica' : 'ricariche'} SIM per ${euro(totale)}?\n\n${elenco}`)) return
+    const daVoce = voce ? `Scalo dalla voce «Spese Sim» di ${nomeMese(voce)}.` : 'Nessuna voce «Spese Sim» da scalare.'
+    if (!window.confirm(`Registro ${complete.length} ${complete.length === 1 ? 'ricarica' : 'ricariche'} SIM per ${euro(totale)}?\n\n${elenco}\n\n${daVoce}`)) return
     occupato.current = true
     setSalvando(true)
     setEsito(null)
     let ris
     try {
-      ris = await onRegistra(complete.map((r) => ({ id: r.id, wallet_id: r.wallet_id, importo: inCentesimi(r.importo) / 100 })))
+      ris = await onRegistra(complete.map((r) => ({ id: r.id, wallet_id: r.wallet_id, importo: inCentesimi(r.importo) / 100 })), voce ? voce.id : null)
     } catch (e) {
       ris = { fatte: [], errore: `${e.message}. Prima di riprovare controlla l'elenco transazioni e i saldi.` }
     }
     const fatte = new Set(ris.fatte)
     // le registrate spariscono dal modulo, così non si possono caricare due volte
     setRighe((p) => { const restano = p.filter((r) => !fatte.has(r.id)); return restano.length ? restano : [nuovaRiga()] })
-    setEsito(ris.errore
-      ? { ok: false, testo: `Registrate ${fatte.size} di ${complete.length}. Mi sono fermato: ${ris.errore}` }
-      : { ok: true, testo: `✅ Registrate ${fatte.size} ${fatte.size === 1 ? 'ricarica' : 'ricariche'} SIM per ${euro(totale)}` })
+    const base = ris.errore
+      ? `Registrate ${fatte.size} di ${complete.length}. Mi sono fermato: ${ris.errore}`
+      : `✅ Registrate ${fatte.size} ${fatte.size === 1 ? 'ricarica' : 'ricariche'} SIM per ${euro(totale)}`
+    setEsito({ ok: !ris.errore && ris.voce?.ok !== false, testo: ris.voce ? `${base} · ${ris.voce.testo}` : base })
+    setSceltaVoce(null)
     occupato.current = false
     setSalvando(false)
   }
@@ -95,6 +112,18 @@ export default function RicaricheSim({ wallets, etichetta, onRegistra }) {
           ))}
           {incomplete > 0 && <div style={{ fontSize: 13, color: '#fbbf24', marginBottom: 4 }}>⚠️ {incomplete === 1 ? 'Una riga è incompleta o ha' : `${incomplete} righe sono incomplete o hanno`} un importo non valido: completa o togli.</div>}
           <div style={{ fontWeight: 800, color: '#f8fafc', margin: '8px 0 10px' }}>Totale: {euro(totale)} · {complete.length} {complete.length === 1 ? 'ricarica' : 'ricariche'}</div>
+          {voci.length > 0 ? (
+            <label style={{ display: 'block', fontSize: 13, color: '#94a3b8' }}>
+              Scala dalla voce «Spese Sim» di Contabilità
+              <select value={voce ? String(voce.id) : ''} onChange={(e) => setSceltaVoce(e.target.value)} disabled={salvando} style={{ ...input, marginTop: 6 }}>
+                {voci.map((v) => <option key={v.id} value={v.id}>{nomeMese(v)} · {euro(Math.round(Number(v.importo) * 100))}</option>)}
+                <option value="">Non scalare</option>
+              </select>
+              {voce && totale > 0 && <span style={{ display: 'block', margin: '-4px 0 10px', color: '#cbd5e1' }}>Dopo: {euro(Math.min(0, Math.round(Number(voce.importo) * 100) + totale))}</span>}
+            </label>
+          ) : (
+            <div style={{ fontSize: 13, color: '#fbbf24', marginBottom: 10 }}>⚠️ Nessuna voce «Spese Sim» in «Prev.» da questo mese in poi: registro senza scalare.</div>
+          )}
           <button type="button" onClick={registra} disabled={!pronto} style={{ ...primaryButtonGreen, opacity: pronto ? 1 : 0.45, cursor: pronto ? 'pointer' : 'not-allowed' }}>
             {salvando ? 'Registro…' : 'Registra tutte'}
           </button>
