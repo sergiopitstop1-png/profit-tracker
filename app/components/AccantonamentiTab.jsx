@@ -133,6 +133,7 @@ export default function AccantonamentiTab({
   meseCicloAntonello,
   antonelloImporto,
   antonelloDaPagare,
+  antonelloTrimestrePagato,
 
   accantonamentiTotale,
 }) {
@@ -328,7 +329,9 @@ export default function AccantonamentiTab({
             <>
               <BigValue>{fmt(accantonamentoAntonello)}</BigValue>
               <SubNote>
-                {fmt(antonelloImporto / 3)} × {meseCicloAntonello} mesi del ciclo trimestrale in corso
+                {antonelloTrimestrePagato
+                  ? '✅ Rata di questo trimestre pagata: niente da accantonare fino al prossimo trimestre'
+                  : <>{fmt(antonelloImporto / 3)} × {meseCicloAntonello} mesi del ciclo trimestrale in corso</>}
               </SubNote>
             </>
           ) : (

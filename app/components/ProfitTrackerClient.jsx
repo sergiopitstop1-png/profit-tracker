@@ -72,7 +72,7 @@ const RE_CASINO_MIRATE = /(slot|casin[oò]|live|roulette|blackjack|baccarat|nume
 import DashboardTab from './DashboardTab'
 import { MICHELA_SETTIMANALE, MICHELA_PAGATO_KEYS, lunediDelMese, rateMichelaDelMese, SERVIZI_TUTTI, FIGLIO_G13, FIGLIO_SCHEDULE, inizioRata, pianoRata as pianoRataDa } from '../../lib/pianiRate'
 import { calcolaPeriodi, totaliAnno, aperturaAnno, riferimentoCorrente, oggiRoma, inizioAnnoIso } from '../../lib/contiAnno'   // 28/11/2026: ogni anno riparte da zero
-import { rateAperte, rateInArrivo, arretrati, daPagareTotale, prossimaDaPagare, oggiLocale } from '../../lib/rateAccantonamenti'   // 28/11/2026: rate non pagate che restano in evidenza
+import { rateAperte, rateInArrivo, arretrati, daPagareTotale, prossimaDaPagare, pagataPer, oggiLocale } from '../../lib/rateAccantonamenti'   // 28/11/2026: rate non pagate che restano in evidenza
 import { vociProfiliamo, vociPagamenti, rinvioValido, domaniIso, dataIt as dataItLista } from '../../lib/oggiDaFare'   // 14/10/2026: Profiliamo per cliente e pagamenti servizi nella lista Oggi da fare
 import AccantonamentiTab from './AccantonamentiTab'
 import SmsTab from './SmsTab'
@@ -7783,10 +7783,15 @@ const ANTONELLO_FINE = new Date(2027, 5, 30, 23, 59, 59)   // 28/11/2026: il 30 
 const oggiAntonello = new Date()
 let meseCicloAntonello = 0
 let accantonamentoAntonello = 0
+let antonelloTrimestrePagato = false
 if (oggiAntonello >= ANTONELLO_INIZIO && oggiAntonello <= ANTONELLO_FINE) {
   const mesiTrascorsiAntonello = (oggiAntonello.getFullYear() - ANTONELLO_INIZIO.getFullYear()) * 12 + (oggiAntonello.getMonth() - ANTONELLO_INIZIO.getMonth()) + 1
   meseCicloAntonello = ((mesiTrascorsiAntonello - 1) % 3) + 1
-  accantonamentoAntonello = (ANTONELLO_IMPORTO / 3) * meseCicloAntonello
+  // 01/12/2026: se la rata di fine trimestre è segnata «Pagato», il trimestre non è più da accantonare
+  // (i soldi sono già usciti dal wallet). Riparte da 1/3 il primo mese del trimestre dopo.
+  const fineTrimestre = new Date(oggiAntonello.getFullYear(), oggiAntonello.getMonth() + 3 - meseCicloAntonello, 1).toLocaleDateString('sv-SE').slice(0, 7)
+  antonelloTrimestrePagato = pagataPer(dashboardSettings, 'antonello_pagato_trimestre', fineTrimestre)
+  accantonamentoAntonello = antonelloTrimestrePagato ? 0 : (ANTONELLO_IMPORTO / 3) * meseCicloAntonello
 }
 // 28/11/2026: le rate trimestrali non pagate restano (e restano accantonate) anche dopo la fine del mese e del contratto
 const pianoAntonello = pianoRata('antonello_pagato_trimestre')
@@ -8818,6 +8823,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
             meseCicloAntonello={meseCicloAntonello}
             antonelloImporto={ANTONELLO_IMPORTO}
             antonelloDaPagare={antonelloDaPagare}
+            antonelloTrimestrePagato={antonelloTrimestrePagato}
             accantonamentiTotale={accantonamentiDaPagareTotale}
           />
         )}
