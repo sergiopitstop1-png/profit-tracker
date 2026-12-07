@@ -728,6 +728,7 @@ const SITO_PRINCIPALE_BOOK = {
   netbet: 'https://www.netbet.it/',
   quigioco: 'https://www.quigioco.it/',
   giocodigitale: 'https://www.giocodigitale.it/it/games',   // 21/10/2026: prima usava l'ultimo indirizzo visto (mokabingo3.giocodigitale.it)
+  betpoint: 'https://www.betpoint.it/',   // 07/12/2026: prima usava l'ultimo indirizzo visto (b2b.betpoint.it → ERR_EMPTY_RESPONSE)
 }
 function sitoBook(book) {
   const fisso = SITO_PRINCIPALE_BOOK[String(book.nome || '').toLowerCase().replace(/[^a-z0-9]/g, '')]
