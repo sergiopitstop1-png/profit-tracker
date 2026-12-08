@@ -10288,7 +10288,10 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
         <PromoBonusPanel books={books} prefill={promoPrefill} onPrefillUsato={() => setPromoPrefill(null)} cercaIniziale={promoCerca} onCercaUsata={() => setPromoCerca('')} onMessage={setMessage} onError={setErrorMessage} />
       )}
 
-      {activeTab === 'matrice' && (
+      {activeTab === 'matrice' && (() => {
+  // 08/12/2026 (Sergio): i clienti terminati restano nella tab Clienti ma non compaiono in Matrice
+  const matriceAttiva = matrice.filter(r => !clienteTerminato(r.cliente))
+  return (
   <div style={tabContent}>
     <div style={sectionTopBar}>
       <div>
@@ -10304,10 +10307,10 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
     {/* Statistiche */}
     <div style={{ display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
       {[
-        { label: 'Totale DA APRIRE', value: matrice.filter(r => r.stato === 'DA APRIRE').length, color: '#f87171' },
-        { label: 'Totale APERTI', value: matrice.filter(r => r.stato === 'APERTO').length, color: '#22c55e' },
-        { label: 'Bookmaker', value: [...new Set(matrice.map(r => r.bookmaker))].length, color: '#38bdf8' },
-        { label: 'Clienti', value: [...new Set(matrice.map(r => r.cliente))].length, color: '#a78bfa' },
+        { label: 'Totale DA APRIRE', value: matriceAttiva.filter(r => r.stato === 'DA APRIRE').length, color: '#f87171' },
+        { label: 'Totale APERTI', value: matriceAttiva.filter(r => r.stato === 'APERTO').length, color: '#22c55e' },
+        { label: 'Bookmaker', value: [...new Set(matriceAttiva.map(r => r.bookmaker))].length, color: '#38bdf8' },
+        { label: 'Clienti', value: [...new Set(matriceAttiva.map(r => r.cliente))].length, color: '#a78bfa' },
       ].map(s => (
         <div key={s.label} style={{ background: 'rgba(15,23,42,0.8)', border: `1px solid ${s.color}33`, borderRadius: 12, padding: '10px 18px', minWidth: 140 }}>
           <div style={{ color: s.color, fontWeight: 800, fontSize: 20 }}>{s.value}</div>
@@ -10319,7 +10322,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
 <div style={{ marginBottom: 20 }}>
   <CalendarioAperture
   supabase={supabase}
-  matrice={matrice}
+  matrice={matriceAttiva}
   onSegnaAperto={async (r) => {
     if (!window.confirm(
       `Segnare ${r.bookmaker} — ${r.cliente} come APERTO e creare il Book?`
@@ -10395,11 +10398,11 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {(() => {
         const gruppi = matriceFiltroVista === 'cliente'
-          ? [...new Set(matrice.map(r => r.cliente))].filter(c => !matriceFiltroCliente || c.toLowerCase().includes(matriceFiltroCliente.toLowerCase())).sort()
-          : [...new Set(matrice.map(r => r.bookmaker))].filter(b => !matriceFiltroBook || b.toLowerCase().includes(matriceFiltroBook.toLowerCase())).sort()
+          ? [...new Set(matriceAttiva.map(r => r.cliente))].filter(c => !matriceFiltroCliente || c.toLowerCase().includes(matriceFiltroCliente.toLowerCase())).sort()
+          : [...new Set(matriceAttiva.map(r => r.bookmaker))].filter(b => !matriceFiltroBook || b.toLowerCase().includes(matriceFiltroBook.toLowerCase())).sort()
 
         return gruppi.map(gruppo => {
-          const righe = matrice.filter(r =>
+          const righe = matriceAttiva.filter(r =>
             (matriceFiltroVista === 'cliente' ? r.cliente === gruppo : r.bookmaker === gruppo) &&
             (!matriceFiltroStato || r.stato === matriceFiltroStato)
           )
@@ -10478,7 +10481,8 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
       })()}
     </div>
   </div>
-)}     
+  )
+})()}     
       {activeTab === 'punti-monete' && (() => {
   const ORDINE_CLIENTI = ['Ivan','Evaristo','Jonathan','Elia','Gabriela','Tatiana','Laura','Annarosa','Letizia','Nicola','Renato','Libero','Luisa','Samuele','Antonello','Paolo','Sergio','Italo','Ugo','Massi','Federico','Alfonso','Michela']
 
@@ -10490,6 +10494,8 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
 
 
   const getCellKey = (bookId, clienteNome) => `${bookId}__${clienteNome}`
+  // 08/12/2026 (Sergio): i terminati senza punti non si mostrano; se hanno ancora punti restano, perche' contano nei totali
+  const clientiVisibili = clientiOrdinati.filter(c => !c.terminato || pmBooks.some(b => Number(pmSaldi[getCellKey(b.id, c.nome)] || 0) !== 0))
 
   const calcolaTotaleBook = (book, applicaSconto = true) => {
     const totale = clientiOrdinati.reduce((sum, c) => {
@@ -10617,7 +10623,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
             </tr>
           </thead>
           <tbody>
-            {clientiOrdinati.map((c, idx) => (
+            {clientiVisibili.map((c, idx) => (
               <tr key={c.id} style={{ ...tr, background: idx % 2 === 0 ? 'transparent' : 'rgba(11,18,32,0.4)' }}>
                 <td style={{ ...tdStrong, position: 'sticky', left: 0, background: idx % 2 === 0 ? '#020617' : '#0b1220', zIndex: 2, borderRight: '1px solid rgba(51,65,85,0.7)', fontSize: 13 }}>{c.nome}</td>
                 {pmBooks.map(book => {
