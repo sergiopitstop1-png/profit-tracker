@@ -70,7 +70,7 @@ let REGOLE_MANT = {}
 const regolaMant = (book) => regolaMantPer(REGOLE_MANT, book)
 const RE_CASINO_MIRATE = /(slot|casin[oò]|live|roulette|blackjack|baccarat|numeri|spin|vxt)/i
 import DashboardTab from './DashboardTab'
-import { MICHELA_SETTIMANALE, MICHELA_PAGATO_KEYS, lunediDelMese, rateMichelaDelMese, SERVIZI_TUTTI, FIGLIO_G13, FIGLIO_SCHEDULE, inizioRata, pianoRata as pianoRataDa } from '../../lib/pianiRate'
+import { MICHELA_SETTIMANALE, MICHELA_PAGATO_KEYS, lunediDelMese, rateMichelaDelMese, SERVIZI_TUTTI, FIGLIO_G13, FIGLIO_SCHEDULE, pianoFiglio, inizioRata, pianoRata as pianoRataDa } from '../../lib/pianiRate'
 import { calcolaPeriodi, totaliAnno, aperturaAnno, riferimentoCorrente, oggiRoma, inizioAnnoIso } from '../../lib/contiAnno'   // 28/11/2026: ogni anno riparte da zero
 import { rateAperte, rateInArrivo, arretrati, daPagareTotale, prossimaDaPagare, pagataPer, oggiLocale } from '../../lib/rateAccantonamenti'   // 28/11/2026: rate non pagate che restano in evidenza
 import { vociProfiliamo, vociPagamenti, rinvioValido, domaniIso, dataIt as dataItLista } from '../../lib/oggiDaFare'   // 14/10/2026: Profiliamo per cliente e pagamenti servizi nella lista Oggi da fare
@@ -7735,13 +7735,13 @@ if (oggiClub >= CLUB_CICLO_INIZIO) {
 // Accantonamenti a rate. I pagamenti reali finiscono anche in Contabilità quando li fai:
 // l'accantonamento sintetico resta prudenziale e gli avvisi continuano a seguire le scadenze.
 
-// Massimiliano: 250 € al mese, unica scadenza il giorno 13.
+// Massimiliano Università: 500 € al mese (250 € fino a novembre 2026), unica scadenza il giorno 13.
 const sommaRate = (lista) => lista.reduce((s, r) => s + r.amount, 0)
 const giornoFiglio = new Date().getDate()
 const accantonamentoFiglio = sommaRate(FIGLIO_SCHEDULE.filter(r => r.day <= giornoFiglio))
 const totaleMensileFiglio = sommaRate(FIGLIO_SCHEDULE)
-const residuoMensileFiglio = daPagareTotale(FIGLIO_SCHEDULE, dashboardSettings)
-const rateFiglioDaPagare = rateAperte(FIGLIO_SCHEDULE, dashboardSettings)
+const residuoMensileFiglio = daPagareTotale(pianoFiglio, dashboardSettings)
+const rateFiglioDaPagare = rateAperte(pianoFiglio, dashboardSettings)
 
 // Paolo (collaboratore, bisettimanale): non ancora operativo -> non conta finché non lo attivi.
 const PAOLO_ATTIVO = !!dashboardSettings.paolo_attivo
@@ -7828,7 +7828,7 @@ const accantonamentiScadenze = (() => {
     if (diff > 3) return
     out.push({ id: r.id, key: r.key, chi: r.nome || chi, importo: r.amount, etichetta: r.label, diff, pagabile: r.pagabile })
   })
-  aggiungi('Massimiliano', FIGLIO_SCHEDULE)
+  aggiungi('Massimiliano Università', pianoFiglio)
   if (PAOLO_ATTIVO) aggiungi('Paolo', PAOLO_SCHEDULE)
   aggiungi('Michela', rateMichelaDelMese)
   aggiungi('Servizio', SERVIZI_TUTTI)

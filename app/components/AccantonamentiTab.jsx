@@ -144,7 +144,7 @@ export default function AccantonamentiTab({
       <div style={{ marginBottom: 18 }}>
         <h1 style={{ color: '#f8fafc', fontSize: 22, fontWeight: 900, marginBottom: 4 }}>Accantonamenti</h1>
         <p style={{ color: '#94a3b8', fontSize: 13 }}>
-          Royalty, rinnovo club, Massimiliano, Paolo, Michela, servizi software e risparmi di Samu e Massi — {fmt(accantonamentiTotale)} accantonati/da accantonare in totale.
+          Royalty, rinnovo club, Massimiliano Università, Paolo, Michela, servizi software e risparmi di Samu e Massi — {fmt(accantonamentiTotale)} accantonati/da accantonare in totale.
         </p>
       </div>
 
@@ -233,13 +233,13 @@ export default function AccantonamentiTab({
         <div style={panel}>
           <div style={panelHeader}>
             <div>
-              <h2 style={panelTitle}>Stipendio Massimiliano</h2>
-              <p style={panelSubtitle}>250 € al mese · scadenza giorno 13</p>
+              <h2 style={panelTitle}>Massimiliano Università</h2>
+              <p style={panelSubtitle}>500 € al mese · scadenza giorno 13</p>
             </div>
           </div>
           <BigValue>{fmt(residuoMensileFiglio)}</BigValue>
           <SubNote>rata mensile {fmt(figlioG13)} · avviso dal giorno 13 finché non viene segnata pagata</SubNote>
-          <AvvisiRate label="Massimiliano" rate={rateFiglioDaPagare} onPagato={toggleAccantonamentoPagato} />
+          <AvvisiRate label="Massimiliano Università" rate={rateFiglioDaPagare} onPagato={toggleAccantonamentoPagato} />
         </div>
 
         {/* PAOLO */}
