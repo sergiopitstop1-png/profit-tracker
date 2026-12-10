@@ -7642,7 +7642,7 @@ const royaltyPagato2026 = royaltyCalc.totalePagato
 const mediaMensileRoyalty = royaltyCalc.quotaMensileAttuale
 const accantonamentoRoyalty = royaltyCalc.totaleSaldo
 const nomeClienteRoyalty = (id) => clienti.find(c => String(c.id) === String(id))?.nome || ''
-// Avvisi per banner e Accantonamenti: mensili (2 gg prima), annuali 20/12 e 30/6 e benvenuti (10 gg prima)
+// Avvisi per banner e Accantonamenti: mensili (2 gg prima), annuali 20/12 e 30/6 e benvenuti (5 gg prima)
 const royaltyAvvisi = royaltyCalc.avvisi.map(m => ({ ...m, nome: nomeClienteRoyalty(m.cliente_id) }))
 
 // Promemoria ogni 60 giorni: valutare se inserire altri book in profilazione (dashboard_settings.promemoria_nuovi_book)
