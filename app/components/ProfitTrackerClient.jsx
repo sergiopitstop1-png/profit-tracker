@@ -9823,6 +9823,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
       onPaga={pagaRoyaltyMensile}
       giornoGenerale={royaltyGiornoMensile}
       onCambiaGiorno={cambiaGiornoRoyalty}
+      accordi={royaltyAccordi}
     />
     {/* ── FILTRO CLIENTI ── */}
     {(() => {

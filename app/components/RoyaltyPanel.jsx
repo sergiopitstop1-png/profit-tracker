@@ -36,9 +36,19 @@ const tdS = { padding: '4px 6px', fontSize: 13, color: '#e2e8f0', verticalAlign:
 const TIPO_COLORE = { royalty: '#22c55e', anticipo: '#38bdf8', premio: '#c084fc' }
 
 // ─── RIEPILOGO IN CIMA ALLA TAB CLIENTI ─────────────────────────────
-export function RoyaltyRiepilogo({ calc, clienti, onPaga, giornoGenerale, onCambiaGiorno }) {
+export function RoyaltyRiepilogo({ calc, clienti, onPaga, giornoGenerale, onCambiaGiorno, accordi = [] }) {
   const nome = (id) => clienti.find(c => String(c.id) === String(id))?.nome || `#${id}`
   const [aperto, setAperto] = useState(true)
+  // 10/12/2026 · SOLO VISUALIZZAZIONE: accordi che partono in futuro (non entrano nei calcoli finché non partono)
+  const oggiRiep = oggiISO()
+  const inArrivo = accordi
+    .filter(a => a.valido_dal > oggiRiep && a.frequenza !== 'nessuna')
+    .sort((x, y) => x.valido_dal.localeCompare(y.valido_dal) || String(x.cliente_id).localeCompare(String(y.cliente_id)))
+  const descrizioneFutura = (a) => a.frequenza === 'una_tantum'
+    ? `benvenuto ${eur(a.importo_mensile)} · si paga a ${periodoLabel((a.valido_al || a.valido_dal).slice(0, 7))}`
+    : a.frequenza === 'annuale'
+      ? `annuale ${eur(a.importo_mensile)}/mese · pagamento a ${MESI[(a.mese_pagamento || 12) - 1]}`
+      : `mensile ${eur(a.importo_mensile)}/mese`
   return (
     <div style={{ ...box, marginTop: 16, border: '1px solid rgba(34,197,94,0.35)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', cursor: 'pointer' }} onClick={() => setAperto(!aperto)}>
@@ -75,6 +85,16 @@ export function RoyaltyRiepilogo({ calc, clienti, onPaga, giornoGenerale, onCamb
                 <div key={b.cliente_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 13 }}>
                   <span style={{ color: b.scaduto ? '#fbbf24' : '#cbd5e1' }}>{nome(b.cliente_id)} · <b>{eur(b.importo)}</b> · {b.scaduto ? `da pagare (dal ${dataIt(b.scadenza)})` : `si paga il ${dataIt(b.scadenza)}`}</span>
                   <button style={btn('#22c55e')} onClick={() => onPaga(b)}>✅ Pagato</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {inArrivo.length > 0 && (
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: '#94a3b8', marginBottom: 6 }} title='Accordi già inseriti che partono più avanti: entrano nei calcoli e negli avvisi dalla data di inizio'>🔜 IN ARRIVO · accordi non ancora partiti</div>
+              {inArrivo.map(a => (
+                <div key={a.id} style={{ padding: '3px 0', fontSize: 13, color: '#cbd5e1' }}>
+                  <span>{nome(a.cliente_id)} · dal {dataIt(a.valido_dal)} · </span><span style={{ color: '#94a3b8' }}>{descrizioneFutura(a)}</span>
                 </div>
               ))}
             </div>
