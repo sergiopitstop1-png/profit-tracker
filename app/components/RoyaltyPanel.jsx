@@ -17,7 +17,7 @@
 import React, { useState } from 'react'
 import { supabase } from '../profit-tracker/supabaseClient'
 
-import { BENVENUTO_MESI, MESI, PERIODO_BENVENUTO, QUOTA_MENSILE_SUGGERITA, aggiungiMesi, calcolaRoyalty, dataIt, descriviAccordo, eur, giornoPrima, oggiISO, periodoLabel, primoDelMeseDopo, primoMeseProssimo, r2 } from '../../lib/royaltyCalcolo'
+import { BENVENUTO_MESI, GIORNO_PAGAMENTO_ANNUALI, MESI, PERIODO_BENVENUTO, QUOTA_MENSILE_SUGGERITA, aggiungiMesi, calcolaRoyalty, dataIt, descriviAccordo, eur, giornoPrima, oggiISO, periodoLabel, primoDelMeseDopo, primoMeseProssimo, r2 } from '../../lib/royaltyCalcolo'
 export { calcolaRoyalty, aggiungiMesi, primoDelMeseDopo }
 
 // ─── SCRITTURE ──────────────────────────────────────────────────────
@@ -151,7 +151,7 @@ export function RoyaltyModal({ cliente, accordi, pagamenti, calc, setAccordi, se
       importo_mensile: nuovoAcc.frequenza === 'nessuna' ? 0 : importo,
       frequenza: nuovoAcc.frequenza,
       mese_pagamento: nuovoAcc.frequenza === 'annuale' ? Number(nuovoAcc.mese_pagamento) : null,
-      giorno_pagamento: nuovoAcc.frequenza === 'mensile' && nuovoAcc.giorno_pagamento ? Number(nuovoAcc.giorno_pagamento) : null,
+      giorno_pagamento: ['mensile', 'annuale', 'una_tantum'].includes(nuovoAcc.frequenza) && nuovoAcc.giorno_pagamento ? Number(nuovoAcc.giorno_pagamento) : null,
       nota: nuovoAcc.nota.trim(),
     }
     const { data, error } = await supabase.from('royalty_accordi').insert([payload]).select().single()
@@ -293,9 +293,11 @@ export function RoyaltyModal({ cliente, accordi, pagamenti, calc, setAccordi, se
                         {MESI.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
                       </select>
                     )}
-                    {a.frequenza === 'mensile' && (
-                      <input key={'gp' + a.id + a.giorno_pagamento} type='number' min='1' max='31' placeholder='generale' defaultValue={a.giorno_pagamento || ''} style={{ ...inp, width: 90 }}
-                        onBlur={e => { const v = e.target.value ? Number(e.target.value) : null; if (v !== (a.giorno_pagamento || null)) aggiornaAccordo(a.id, 'giorno_pagamento', v) }} />
+                    {(a.frequenza === 'mensile' || a.frequenza === 'annuale' || a.frequenza === 'una_tantum') && (
+                      <input key={'gp' + a.id + a.giorno_pagamento} type='number' min='1' max='31' title='Giorno di pagamento per questo cliente (vuoto = giorno standard)'
+                        placeholder={a.frequenza === 'mensile' ? 'generale' : `giorno (${a.frequenza === 'annuale' ? (GIORNO_PAGAMENTO_ANNUALI[a.mese_pagamento || 12] || 20) : 20})`}
+                        defaultValue={a.giorno_pagamento || ''} style={{ ...inp, width: a.frequenza === 'mensile' ? 90 : 110, marginLeft: a.frequenza === 'annuale' ? 6 : 0 }}
+                        onBlur={e => { const n = Number(e.target.value); const v = e.target.value && n >= 1 && n <= 31 ? Math.round(n) : null; if (v !== (a.giorno_pagamento || null)) aggiornaAccordo(a.id, 'giorno_pagamento', v) }} />
                     )}
                   </td>
                   <td style={tdS}><input key={'no' + a.id + a.nota} defaultValue={a.nota || ''} style={{ ...inp, width: '100%', minWidth: 140 }} onBlur={e => e.target.value !== (a.nota || '') && aggiornaAccordo(a.id, 'nota', e.target.value)} /></td>
@@ -318,7 +320,7 @@ export function RoyaltyModal({ cliente, accordi, pagamenti, calc, setAccordi, se
             </select>
           )}
           {nuovoAcc.frequenza === 'una_tantum' && (<><span style={{ fontSize: 12, color: '#94a3b8' }}>si paga dal</span><input type='date' value={nuovoAcc.scadenza || primoDelMeseDopo(nuovoAcc.valido_dal, BENVENUTO_MESI - 1)} onChange={e => setNuovoAcc({ ...nuovoAcc, scadenza: e.target.value })} style={inp} /></>)}
-          {nuovoAcc.frequenza === 'mensile' && <input type='number' min='1' max='31' placeholder='giorno (vuoto = generale)' value={nuovoAcc.giorno_pagamento} onChange={e => setNuovoAcc({ ...nuovoAcc, giorno_pagamento: e.target.value })} style={{ ...inp, width: 170 }} />}
+          {['mensile', 'annuale', 'una_tantum'].includes(nuovoAcc.frequenza) && <input type='number' min='1' max='31' placeholder={nuovoAcc.frequenza === 'mensile' ? 'giorno (vuoto = generale)' : 'giorno pag. (vuoto = standard)'} value={nuovoAcc.giorno_pagamento} onChange={e => setNuovoAcc({ ...nuovoAcc, giorno_pagamento: e.target.value })} style={{ ...inp, width: 170 }} />}
           <input placeholder='nota' value={nuovoAcc.nota} onChange={e => setNuovoAcc({ ...nuovoAcc, nota: e.target.value })} style={{ ...inp, flex: 1, minWidth: 120 }} />
           <button style={btn('#22c55e')} disabled={salvando} onClick={aggiungiAccordo}>Salva accordo</button>
         </div>
