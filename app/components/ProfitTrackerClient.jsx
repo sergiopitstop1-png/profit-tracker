@@ -7702,10 +7702,10 @@ async function pagaRoyaltyMensile(m) {
   try {
     const data = await inserisciPagamento({
       cliente_id: m.cliente_id, tipo: 'royalty', importo: m.importo,
-      data: new Date().toLocaleDateString('sv-SE'), periodo: m.periodo, nota: m.periodo === 'benvenuto' ? 'giro benvenuto' : m.tipo === 'annuale' ? 'annuale' : 'mensilità'
+      data: new Date().toLocaleDateString('sv-SE'), periodo: m.periodo, nota: m.trattieni ? 'trattenuto' : m.periodo === 'benvenuto' ? 'giro benvenuto' : m.tipo === 'annuale' ? 'annuale' : 'mensilità'
     })
     setRoyaltyPagamenti(prev => [...prev, { ...data, importo: Number(data.importo) }])
-    setMessage(`Royalty ${m.periodo} di ${nomeClienteRoyalty(m.cliente_id)} (${formatCurrency(m.importo)}) segnata come pagata. Ricorda di registrare l'uscita sul wallet usato.`)
+    setMessage(m.trattieni ? `Royalty ${m.periodo} di ${nomeClienteRoyalty(m.cliente_id)} trattenuta: resta nel suo saldo.` : `Royalty ${m.periodo} di ${nomeClienteRoyalty(m.cliente_id)} (${formatCurrency(m.importo)}) segnata come pagata. Ricorda di registrare l'uscita sul wallet usato.`)
   } catch (e) {
     setErrorMessage('Errore registrazione royalty: ' + e.message)
   }

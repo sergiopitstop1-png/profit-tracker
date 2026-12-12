@@ -39,12 +39,21 @@ const TIPO_COLORE = { royalty: '#22c55e', anticipo: '#38bdf8', premio: '#c084fc'
 export function RoyaltyRiepilogo({ calc, clienti, onPaga, giornoGenerale, onCambiaGiorno, accordi = [] }) {
   const nome = (id) => clienti.find(c => String(c.id) === String(id))?.nome || `#${id}`
   const [aperto, setAperto] = useState(true)
-  // 12/12/2026 · "Pagato" anche sugli annuali: chi ha già pagato il periodo esce dall'elenco
-  const annuali = calc.prossimiAnnuali.filter(p => !p.giaPagata)
+  // 12/12/2026 · "Pagato" / "Trattieni" sugli annuali: chi ha già il periodo registrato esce dall'elenco.
+  // Le scadenze passate e non segnate restano in rosso, anche dopo il 1°/1.
+  const inElenco = calc.prossimiAnnuali.filter(p => !p.giaPagata)
+  const arretrati = calc.avvisi
+    .filter(v => v.tipo === 'annuale' && v.scadenza <= oggiISO() && !inElenco.some(p => p.cliente_id === v.cliente_id && p.periodoPagamento === v.periodo))
+    .map(v => ({ cliente_id: v.cliente_id, scadenza: v.scadenza, previsto: v.importo, periodoPagamento: v.periodo }))
+  const annuali = [...arretrati, ...inElenco]
   const pagaAnnuale = (p) => {
     const anticipo = p.scadenza > oggiISO() ? ` La scadenza è il ${dataIt(p.scadenza)}: lo stai pagando in anticipo.` : ''
     if (!window.confirm(`Segno come pagata l'annuale di ${nome(p.cliente_id)}: ${eur(p.previsto)}?${anticipo}`)) return
     onPaga({ cliente_id: p.cliente_id, tipo: 'annuale', periodo: p.periodoPagamento, importo: p.previsto })
+  }
+  const trattieniAnnuale = (p) => {
+    if (!window.confirm(`${nome(p.cliente_id)} ti lascia ${eur(p.previsto)}? Non registro nessun pagamento: la somma resta nel suo saldo e passa al prossimo annuale.`)) return
+    onPaga({ cliente_id: p.cliente_id, tipo: 'annuale', periodo: p.periodoPagamento, importo: 0, trattieni: true })
   }
   // 10/12/2026 · SOLO VISUALIZZAZIONE: accordi che partono in futuro (non entrano nei calcoli finché non partono)
   const oggiRiep = oggiISO()
@@ -111,9 +120,10 @@ export function RoyaltyRiepilogo({ calc, clienti, onPaga, giornoGenerale, onCamb
             {annuali.length === 0
               ? <div style={{ fontSize: 13, color: '#64748b' }}>Nessun annuale</div>
               : annuali.map(p => (
-                <div key={p.cliente_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 13, color: '#cbd5e1' }}>
+                <div key={p.cliente_id + p.periodoPagamento} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 13, color: p.scadenza < oggiISO() ? '#f87171' : '#cbd5e1' }}>
                   <span style={{ flex: 1 }}>{nome(p.cliente_id)} · {dataIt(p.scadenza)}</span><b>{eur(p.previsto)}</b>
                   {p.previsto > 0.5 && <button style={btn('#22c55e')} onClick={() => pagaAnnuale(p)}>✅ Pagato</button>}
+                  {p.previsto > 0.5 && <button style={btn('#38bdf8')} title='Il cliente ti lascia la somma: si somma al prossimo annuale' onClick={() => trattieniAnnuale(p)}>Trattieni</button>}
                 </div>
               ))}
           </div>
