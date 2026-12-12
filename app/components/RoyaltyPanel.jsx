@@ -39,6 +39,13 @@ const TIPO_COLORE = { royalty: '#22c55e', anticipo: '#38bdf8', premio: '#c084fc'
 export function RoyaltyRiepilogo({ calc, clienti, onPaga, giornoGenerale, onCambiaGiorno, accordi = [] }) {
   const nome = (id) => clienti.find(c => String(c.id) === String(id))?.nome || `#${id}`
   const [aperto, setAperto] = useState(true)
+  // 12/12/2026 · "Pagato" anche sugli annuali: chi ha già pagato il periodo esce dall'elenco
+  const annuali = calc.prossimiAnnuali.filter(p => !p.giaPagata)
+  const pagaAnnuale = (p) => {
+    const anticipo = p.scadenza > oggiISO() ? ` La scadenza è il ${dataIt(p.scadenza)}: lo stai pagando in anticipo.` : ''
+    if (!window.confirm(`Segno come pagata l'annuale di ${nome(p.cliente_id)}: ${eur(p.previsto)}?${anticipo}`)) return
+    onPaga({ cliente_id: p.cliente_id, tipo: 'annuale', periodo: p.periodoPagamento, importo: p.previsto })
+  }
   // 10/12/2026 · SOLO VISUALIZZAZIONE: accordi che partono in futuro (non entrano nei calcoli finché non partono)
   const oggiRiep = oggiISO()
   const inArrivo = accordi
@@ -101,11 +108,12 @@ export function RoyaltyRiepilogo({ calc, clienti, onPaga, giornoGenerale, onCamb
           )}
           <div>
             <div style={{ fontSize: 12, fontWeight: 800, color: '#94a3b8', marginBottom: 6 }}>ANNUALI · prossimi pagamenti (saldo previsto)</div>
-            {calc.prossimiAnnuali.length === 0
+            {annuali.length === 0
               ? <div style={{ fontSize: 13, color: '#64748b' }}>Nessun annuale</div>
-              : calc.prossimiAnnuali.map(p => (
-                <div key={p.cliente_id} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', fontSize: 13, color: '#cbd5e1' }}>
-                  <span>{nome(p.cliente_id)} · {dataIt(p.scadenza)}</span><b>{eur(p.previsto)}</b>
+              : annuali.map(p => (
+                <div key={p.cliente_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 13, color: '#cbd5e1' }}>
+                  <span style={{ flex: 1 }}>{nome(p.cliente_id)} · {dataIt(p.scadenza)}</span><b>{eur(p.previsto)}</b>
+                  {p.previsto > 0.5 && <button style={btn('#22c55e')} onClick={() => pagaAnnuale(p)}>✅ Pagato</button>}
                 </div>
               ))}
           </div>
