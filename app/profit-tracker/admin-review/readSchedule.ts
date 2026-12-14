@@ -28,5 +28,5 @@ export async function readSchedule() {
 
   if (!books || !history || !reviews) return null
   const today = romeDay()
-  return schedule(summarize(books, history, reviews, today),today)
+  return schedule(summarize(books, history, reviews, today),today,history,reviews)
 }
