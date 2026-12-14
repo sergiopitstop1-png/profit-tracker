@@ -63,3 +63,18 @@ test('ADB groups by app, rejects duplicate phones and stale ids',()=>{
   assert.equal(commands(['0','2'],rows),null)
   assert.equal(commands(['4'],rows),null)
 })
+
+test('stable first review, overdue until real operation, no invented history',()=>{
+  const rows = Array.from({length:1052},(_,id)=>({id,last:null}))
+  const initial = schedule(rows,'2026-12-14')
+  assert.equal(initial.next.length,1052)
+  assert.equal(new Set(initial.next.map(r=>r.deadline)).size,30)
+  assert.ok(initial.next.every(r=>r.deadline>='2026-12-15' && r.deadline<='2027-01-13' && r.last===null && r.days===null))
+  const sample = initial.next[300]
+  const one = [rows[Number(sample.id)]]
+  assert.equal(schedule(one,sample.deadline).due[0].deadline,sample.deadline)
+  assert.equal(schedule(rows,'2027-01-14').due.length,1052)
+  const updated = schedule([{...one[0],last:'2027-01-14'}],'2027-01-14')
+  assert.equal(updated.unknown.length,0)
+  assert.equal(updated.next[0].deadline,'2027-02-13')
+})
