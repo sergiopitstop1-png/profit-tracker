@@ -43,7 +43,7 @@ export default function Daily({data}) {
     </div>
     <p style={{color:'#b7ccdf',fontSize:14,margin:'10px 0'}}>Scadenza a 30 giorni. Dopo lo screenshot conferma in chat e lascia aperto Profit Tracker per elaborare la coda. La lista si aggiorna al ritorno e ogni minuto.</p>
     <div style={flex}>
-      {Object.entries({due:'Oggi e arretrati',next:'Prossime',unknown:'Senza data'}).map(([k,label])=>
+      {Object.entries({due:'Oggi e arretrati',next:'Prossime',unknown:'Prime verifiche'}).map(([k,label])=>
         <button key={k} style={{...button,background:k===group?'#036699':'#16344d'}} aria-pressed={group===k}
           onClick={()=>{change(k);setIds([]);search('');more(60);setMessage('')}}>{label} · {data[k].length}</button>)}
       <a href="/profit-tracker/admin-review" style={{color:'#7dd3fc'}}>Registro completo</a>
@@ -53,7 +53,7 @@ export default function Daily({data}) {
       <button style={button} onClick={()=>router.refresh()}>Aggiorna scadenze</button>
       {group!=='next' && <button disabled={busy||!selected.length} style={{...button,opacity:selected.length?1:.55}} onClick={()=>send(selected)}>Apri selezionati · {selected.length}</button>}
     </div>
-    {group==='unknown' && <p>Manca una data valida. Questi conti non vengono considerati scaduti.</p>}
+    {group==='unknown' && <p>I conti senza storico hanno una prima verifica dal 15 dicembre 2026 al 13 gennaio 2027. Sono già inclusi nelle altre due liste.</p>}
     {group!=='next' && <small>Una sola app per intestatario alla volta. L’apertura non cambia la scadenza.</small>}
     <div role="status" style={{color:'#fde68a'}}>{busy?'Invio…':message}</div>
     <div style={{maxHeight:420,overflowY:'auto',marginTop:8}}>
@@ -65,7 +65,7 @@ export default function Daily({data}) {
           <label style={{flex:'1 1 230px'}}>{group!=='next' && <input type="checkbox" checked={checked}
             disabled={disabled||(!checked&&(selected.length>=30||selected.some(v=>key(v)===key(r))))}
             onChange={()=>setIds(checked?ids.filter(id=>id!==r.id):[...ids,r.id])}/>} <strong>{r.nome}</strong> · {r.intestatario}</label>
-          <div style={{flex:'1 1 190px',fontSize:13}}>{r.last ? <>Ultima {date(r.last)} · {r.days} gg<br/><strong style={{color:group==='due'?'#fbbf24':'#86efac'}}>Scadenza {date(r.deadline)}</strong></>:'Senza storico valido'}</div>
+          <div style={{flex:'1 1 190px',fontSize:13}}>{r.last ? <>Ultima {date(r.last)} · {r.days} gg<br/><strong style={{color:group==='due'?'#fbbf24':'#86efac'}}>Scadenza {date(r.deadline)}</strong></>:<><span>Senza storico</span><br/><strong style={{color:'#7dd3fc'}}>Prima verifica {date(r.deadline)}</strong></>}</div>
           {group!=='next' && <button style={button} disabled={disabled} onClick={()=>send([r])}>Apri app</button>}
         </div>
       })}
