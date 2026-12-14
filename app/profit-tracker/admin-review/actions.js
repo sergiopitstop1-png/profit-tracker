@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '../../../lib/supabase-server'
+import { destination, resolveSites } from './schedule.mjs'
 import { age, romeDay } from './activity.mjs'
 
 export async function submitReview(id, action, date, note) {
@@ -11,8 +12,11 @@ export async function submitReview(id, action, date, note) {
     .eq('id', id).single()
   if (!book) return 'Conto non disponibile.'
   if (action === 'app' && book.nome && book.intestatario) {
+    const [row] = await resolveSites(db,[String(book.id)],[book])
+    const target = destination(book.nome,row.host)
+    if (!target) return 'Indirizzo Chrome non disponibile per '+book.nome
     const {error} = await db.from('comandi_telefoni').insert({
-      azione: 'app', url: book.nome, intestatari: [book.intestatario]
+      ...target, intestatari: [book.intestatario]
     })
     return error ? 'Invio non riuscito.' : 'Comando in coda. Apertura sul telefono da verificare.'
   }
