@@ -104,3 +104,11 @@ test('no work scheduled means no pause, notes and promos do not count',()=>{
   assert.equal(result.pauses,1)
   assert.equal(result.due[0].deadline,'2026-12-17')
 })
+
+test('Quigioco opens the configured Chrome URL, app override and mixed selections',()=>{
+  const rows=[{id:1,nome:'Quigioco',intestatario:'A'},{id:2,nome:'Sisal',intestatario:'B'}]
+  assert.deepEqual(commands(['1','2'],rows),[{azione:'apri',url:'https://www.quigioco.it/',intestatari:['A']},{azione:'app',url:'Sisal',intestatari:['B']}])
+  assert.equal(commands(['1'],rows,'app')[0].azione,'app')
+  assert.equal(commands(['2'],rows,'chrome')[0].url,'https://www.sisal.it/')
+  assert.equal(commands(['1'],[{...rows[0],nome:'unknown'}],'chrome'),null)
+})
