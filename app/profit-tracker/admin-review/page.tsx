@@ -13,8 +13,10 @@ export default async function AdminReviewPage() {
   async function read(table: string, fields: string, key: string) {
     const rows: Record<string, unknown>[] = [];
     for (;;) {
-      const { data, error } = await db.from(table).select(fields).eq("user_id", uid)
-        .order(key).range(rows.length, rows.length + 499);
+      const query = db.from(table).select(fields);
+      // books uses the signed-in user's existing SELECT policies.
+      if (table !== "books") query.eq("user_id", uid);
+      const { data, error } = await query.order(key).range(rows.length, rows.length + 499);
       if (error || !data) return null;
       if (!data.length) return rows;
       rows.push(...(data as unknown as Record<string, unknown>[]));
