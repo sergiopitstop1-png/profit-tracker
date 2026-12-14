@@ -63,7 +63,33 @@ export function schedule(rows, today, history = [], reviews = []) {
   return {due,unknown,next,pauses,workedToday:byDay.has(today)}
 }
 
-export function commands(ids, rows) {
+const SITO_PRINCIPALE_BOOK = {
+  snai: 'https://www.snai.it/',
+  sisal: 'https://www.sisal.it/',
+  eurobet: 'https://www.eurobet.it/',
+  lottomatica: 'https://www.lottomatica.it/',
+  planetwin365: 'https://www.planetwin365.it/',
+  pokerstars: 'https://www.pokerstars.it/',
+  bet365: 'https://www.bet365.it/',
+  daznbet: 'https://www.daznbet.it/',
+  eplay24: 'https://www.eplay24.it/',
+  netbet: 'https://www.netbet.it/',
+  quigioco: 'https://www.quigioco.it/',
+  giocodigitale: 'https://www.giocodigitale.it/it/games',   // 21/10/2026: prima usava l'ultimo indirizzo visto (mokabingo3.giocodigitale.it)
+  betpoint: 'https://www.betpoint.it/',   // 07/12/2026: prima usava l'ultimo indirizzo visto (b2b.betpoint.it → ERR_EMPTY_RESPONSE)
+}
+
+export function destination(name, mode='auto') {
+  const key = name.toLowerCase().replace(/[^a-z0-9]/g,'')
+  if (mode==='chrome' || (mode==='auto' && key==='quigioco')) {
+    if (!Object.hasOwn(SITO_PRINCIPALE_BOOK,key)) return null
+    return {azione:'apri',url:SITO_PRINCIPALE_BOOK[key]}
+  }
+  return {azione:'app',url:name}
+}
+
+export function commands(ids, rows, mode='auto') {
+  if (!['auto','app','chrome'].includes(mode)) return null
   if (!Array.isArray(ids) || !ids.length || ids.length > 30) return null
   const phones = new Set()
   const grouped = new Map()
@@ -73,7 +99,9 @@ export function commands(ids, rows) {
     const key = row.intestatario.trim().toLowerCase()
     if (phones.has(key)) return null
     phones.add(key)
-    if (!grouped.has(row.nome)) grouped.set(row.nome,{azione:'app',url:row.nome,intestatari:[]})
+    const target = destination(row.nome,mode)
+    if (!target) return null
+    if (!grouped.has(row.nome)) grouped.set(row.nome,{...target,intestatari:[]})
     grouped.get(row.nome).intestatari.push(row.intestatario)
   }
   return [...grouped.values()]
