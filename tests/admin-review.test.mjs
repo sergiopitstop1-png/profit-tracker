@@ -32,3 +32,15 @@ test('processed Lucy slots count, later manual confirmation wins, non-books excl
   assert.equal(rows[0].days,13)
   assert.equal(summarize(books,events,[{book_id:'1',activity_date:'2026-12-10'}],'2026-12-14')[0].days,4)
 })
+
+test('wrench rules, ordinary notes and unused accounts', () => {
+  const books = ['Piwi','Punti e Monete','PROP','Ante-post','Tombola.it'].map((nome,id)=>({nome,id}))
+  books.push({id:208,nome:'Planetwin365',note:'LIMITATO BONUS'},
+    {id:221,nome:'Planetwin365',note:'nota libera'},
+    {id:222,nome:'Sisal',note:'limitata sport'},
+    {id:223,nome:'Sisal',note:'LIMITATO SPORT NON PUÒ SCOMMETTERE'},
+    {id:224,nome:'Sisal',note:'limitato sport',sport_bloccato:true})
+  const result = summarize(books,[],[],'2026-12-14')
+  assert.deepEqual(result.map(r=>r.id),[221,223,224])
+  assert.ok(result.every(r=>!('note' in r)))
+})
