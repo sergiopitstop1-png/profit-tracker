@@ -58,8 +58,8 @@ test('daily deadlines, missing history and automatic rescheduling',()=>{
   assert.equal(run().next.find(r=>r.id==='1').deadline,'2027-01-13')
 })
 test('ADB groups by app, rejects duplicate phones and stale ids',()=>{
-  const rows = ['Anna','Sergio',' anna '].map((intestatario,i)=>({id:i,nome:'A',intestatario}))
-  assert.deepEqual(commands(['0','1'],rows),[{azione:'app',url:'A',intestatari:['Anna','Sergio']}])
+  const rows = ['Anna','Sergio',' anna '].map((intestatario,i)=>({id:i,nome:'Sisal',intestatario}))
+  assert.deepEqual(commands(['0','1'],rows),[{azione:'apri',url:'https://www.sisal.it/',intestatari:['Anna','Sergio']}])
   assert.equal(commands(['0','2'],rows),null)
   assert.equal(commands(['4'],rows),null)
 })
@@ -105,10 +105,18 @@ test('no work scheduled means no pause, notes and promos do not count',()=>{
   assert.equal(result.due[0].deadline,'2026-12-17')
 })
 
-test('Quigioco opens the configured Chrome URL, app override and mixed selections',()=>{
+test('Chrome only, including mixed selections and legacy app requests',()=>{
   const rows=[{id:1,nome:'Quigioco',intestatario:'A'},{id:2,nome:'Sisal',intestatario:'B'}]
-  assert.deepEqual(commands(['1','2'],rows),[{azione:'apri',url:'https://www.quigioco.it/',intestatari:['A']},{azione:'app',url:'Sisal',intestatari:['B']}])
-  assert.equal(commands(['1'],rows,'app')[0].azione,'app')
+  assert.deepEqual(commands(['1','2'],rows),[{azione:'apri',url:'https://www.quigioco.it/',intestatari:['A']},{azione:'apri',url:'https://www.sisal.it/',intestatari:['B']}])
+  assert.equal(commands(['1'],rows,'app')[0].azione,'apri')
   assert.equal(commands(['2'],rows,'chrome')[0].url,'https://www.sisal.it/')
   assert.equal(commands(['1'],[{...rows[0],nome:'unknown'}],'chrome'),null)
+})
+
+test('Chrome uses phone history only for valid hosts, never app commands',()=>{
+  const send = host=>commands(['1'],[{id:1,nome:'Example',intestatario:'A',host}])
+  assert.equal(send('www.example.it')[0].url,'https://www.example.it/')
+  assert.equal(send("example.it/'"),null)
+  assert.equal(send('https://example.it'),null)
+  assert.equal(commands(['1'],[{id:1,nome:'Goldbet',intestatario:'A'}])[0].azione,'apri')
 })
