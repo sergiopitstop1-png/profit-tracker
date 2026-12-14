@@ -5,7 +5,6 @@ import {useRouter} from 'next/navigation'
 import {openPhones} from '../admin-review/openPhones'
 
 import {supabase} from '../supabaseClient'
-import {destination} from '../admin-review/schedule.mjs'
 
 const date = d => d?.split('-').reverse().join('/')
 const button = {border:'1px solid #41718b',padding:'8px 12px',borderRadius:8,cursor:'pointer',color:'white',background:'#16344d'}
@@ -28,7 +27,6 @@ export default function Daily({data}) {
   const router = useRouter()
   const [group,change] = useState('due')
   const [query,search] = useState('')
-  const [mode,setMode] = useState('auto')
   const [ids,setIds] = useState([])
   const [message,setMessage] = useState('')
   const [busy,start] = useTransition()
@@ -48,18 +46,13 @@ export default function Daily({data}) {
   const allSelected = selected.length > 0 && selected.length === eligible.length
   const batch = phoneBatch(selected)
   const key = r=>r.intestatario?.trim().toLowerCase()
-  const label = row => destination(row.nome,mode)?.azione==='apri' ? 'Chrome' : 'App'
   function send(rows) {
-    if (rows.some(r=>!destination(r.nome,mode))) {
-      setMessage('Indirizzo Chrome non configurato per: '+rows.filter(r=>!destination(r.nome,mode)).map(r=>r.nome).join(', ')+'. Usa App.')
-      return
-    }
-    if (busy || !rows.length || !window.confirm('Aprire sui telefoni indicati?\n'+rows.map(r=>label(r)+' · '+r.nome+' · '+r.intestatario).join('\n'))) return
+    if (busy || !rows.length || !window.confirm('Aprire in Chrome sui telefoni indicati?\n'+rows.map(r=>r.nome+' · '+r.intestatario).join('\n'))) return
     setMessage('Invio…')
     start(async()=>{
       try {
         const sent = new Set(rows.map(r=>r.id))
-        const jobs = await openPhones([...sent],group,mode)
+        const jobs = await openPhones([...sent],group,'chrome')
         if (!Array.isArray(jobs)) { setMessage(jobs); return }
         const accepted = new Set()
         setMessage('Comando inviato. Attendo la risposta del PC…')
@@ -78,7 +71,7 @@ export default function Daily({data}) {
               result = attempt===39?'Nessuna risposta entro 2 minuti, controlla il PC':state?.stato==='in_corso'?'In corso':'In attesa del PC'
             }
             if (result==='aperto') accepted.add(row.id)
-            return row.nome+' · '+row.intestatario+' ('+label(row)+') — '+(result || 'Esito mancante')
+            return row.nome+' · '+row.intestatario+' (Chrome) — '+(result || 'Esito mancante')
           })
           setMessage(report.join('\n'))
           if (!waiting) break
@@ -108,11 +101,7 @@ export default function Daily({data}) {
       <input type="search" disabled={busy} aria-label="Filtra scadenze" style={{...button,cursor:'text',flex:'1 1 190px'}} placeholder="Book o intestatario" value={query} onChange={e=>{search(e.target.value);setIds([]);more(60);setMessage('')}}/>
       <button style={button} onClick={()=>router.refresh()}>Aggiorna scadenze</button>
       {group!=='next' && <>
-        <select aria-label="Modalità apertura" style={button} disabled={busy} value={mode} onChange={e=>{setMode(e.target.value);setMessage('')}}>
-          <option value="auto">Auto · QuiGioco in Chrome</option>
-          <option value="chrome">Chrome</option>
-          <option value="app">App</option>
-        </select>
+        <span style={{color:'#7dd3fc'}}>Solo Chrome</span>
         <button type="button" disabled={busy||!eligible.length} style={button}
           onClick={()=>{setIds(allSelected?[]:eligible.map(r=>r.id));setMessage('')}}>
           {allSelected?'Deseleziona tutti':'Seleziona tutti'} · {eligible.length}
@@ -134,7 +123,7 @@ export default function Daily({data}) {
             disabled={disabled}
             onChange={()=>setIds(checked?ids.filter(id=>id!==r.id):[...ids,r.id])}/>} <strong>{r.nome}</strong> · {r.intestatario}</label>
           <div style={{flex:'1 1 190px',fontSize:13}}>{r.last ? <>Ultima {date(r.last)} · {r.days} gg<br/><strong style={{color:group==='due'?'#fbbf24':'#86efac'}}>Scadenza {date(r.deadline)}</strong></>:<><span>Senza storico</span><br/><strong style={{color:'#7dd3fc'}}>Prima verifica {date(r.deadline)}</strong></>}</div>
-          {group!=='next' && <button style={button} disabled={disabled} onClick={()=>send([r])}>Apri {label(r)}</button>}
+          {group!=='next' && <button style={button} disabled={disabled} onClick={()=>send([r])}>Apri in Chrome</button>}
         </div>
       })}
       {visible.length>limit && <button style={button} onClick={()=>more(limit+60)}>Mostra altri</button>}
