@@ -1,33 +1,33 @@
 import { redirect } from "next/navigation";
 import { createClient } from "../../../lib/supabase-server";
+import Dashboard from "./Dashboard";
+import { summarize, romeDay } from "./activity.mjs";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminReviewPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const db = await createClient();
+  const { data: { user } } = await db.auth.getUser();
   if (!user) redirect("/login");
-
-  const { data, error } = await supabase.from("books")
-    .select("id,nome,intestatario")
-    .eq("user_id", user.id)
-    .order("nome")
-    .order("id")
-    .limit(1000);
-
-  return (
-    <main style={{ padding: 24, maxWidth: 1000, margin: "auto" }}>
-      <h1>Revisione amministrativa conti</h1>
-      <p>Inventario in sola lettura. Nessuna apertura automatica, giocata o modifica dei saldi.</p>
-      {error ? <p role="alert">Impossibile leggere i conti. Verificare permessi e schema.</p> : (
-        <>
-          <p>Conti visualizzati: {data?.length ?? 0}{data?.length === 1000 ? " (limite raggiunto)" : ""}</p>
-          <table style={{ width: "100%", textAlign: "left" }}>
-            <thead><tr><th>Bookmaker</th><th>Intestatario</th></tr></thead>
-            <tbody>{(data ?? []).map(b => <tr key={String(b.id)}><td>{b.nome}</td><td>{b.intestatario}</td></tr>)}</tbody>
-          </table>
-        </>
-      )}
-    </main>
-  );
+  const uid = user.id;
+  async function read(table: string, fields: string, key: string) {
+    const rows: Record<string, unknown>[] = [];
+    for (;;) {
+      const { data, error } = await db.from(table).select(fields).eq("user_id", uid)
+        .order(key).range(rows.length, rows.length + 499);
+      if (error || !data) return null;
+      if (!data.length) return rows;
+      rows.push(...(data as unknown as Record<string, unknown>[]));
+    }
+  }
+  const [books, history, reviews] = await Promise.all([
+    read("books", "id,nome,intestatario", "id"),
+    read("lucy_bet_confermate", "data,rec", "key"),
+    read("admin_reviews", "id,book_id,activity_date,note,created_at", "id")
+  ]);
+  if (!books) return <p role="alert">Impossibile caricare i conti.</p>;
+  const today = romeDay();
+  reviews?.sort((a,b) => String(b.created_at).localeCompare(String(a.created_at)));
+  return <Dashboard rows={summarize(books, history ?? [], reviews ?? [], today)}
+    today={today} historyOK={history !== null} ready={reviews !== null} />;
 }
