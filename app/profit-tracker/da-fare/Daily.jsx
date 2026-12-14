@@ -8,6 +8,19 @@ const date = d => d?.split('-').reverse().join('/')
 const button = {border:'1px solid #41718b',padding:'8px 12px',borderRadius:8,cursor:'pointer',color:'white',background:'#16344d'}
 const flex = {display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}
 
+function phoneBatch(rows) {
+  const phones = new Set()
+  const batch = []
+  for (const row of rows) {
+    const phone = row.intestatario.trim().toLowerCase()
+    if (phones.has(phone)) continue
+    phones.add(phone)
+    batch.push(row)
+    if (batch.length === 30) break
+  }
+  return batch
+}
+
 export default function Daily({data}) {
   const router = useRouter()
   const [group,change] = useState('due')
@@ -25,14 +38,22 @@ export default function Daily({data}) {
   if (!data) return <p role="alert">Scadenze non disponibili. <button onClick={()=>router.refresh()}>Riprova</button></p>
   const visible = data[group].filter(r=>[r.nome,r.intestatario].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const shown = visible.slice(0,limit)
-  const selected = shown.filter(r=>ids.includes(r.id))
+  const picked = new Set(ids)
+  const eligible = visible.filter(r=>r.nome?.trim() && r.intestatario?.trim())
+  const selected = eligible.filter(r=>picked.has(r.id))
+  const allSelected = selected.length > 0 && selected.length === eligible.length
+  const batch = phoneBatch(selected)
   const key = r=>r.intestatario?.trim().toLowerCase()
   function send(rows) {
     if (busy || !rows.length || !window.confirm('Aprire queste app sui telefoni?\n'+rows.map(r=>r.nome+' · '+r.intestatario).join('\n'))) return
     start(async()=>{
-      try {setMessage(await openPhones(rows.map(r=>r.id),group))}
+      try {
+        const sent = new Set(rows.map(r=>r.id))
+        const result = await openPhones([...sent],group)
+        setMessage(result)
+        if (result.startsWith('In coda')) setIds(old=>old.filter(id=>!sent.has(id)))
+      }
       catch {setMessage('Esito incerto. Controlla i telefoni prima di riprovare.')}
-      setIds([])
       router.refresh()
     })
   }
@@ -48,25 +69,32 @@ export default function Daily({data}) {
     <div style={flex}>
       {Object.entries({due:'Oggi e arretrati',next:'Prossime',unknown:'Prime verifiche'}).map(([k,label])=>
         <button key={k} style={{...button,background:k===group?'#036699':'#16344d'}} aria-pressed={group===k}
-          onClick={()=>{change(k);setIds([]);search('');more(60);setMessage('')}}>{label} · {data[k].length}</button>)}
+          onClick={()=>{if(busy)return;change(k);setIds([]);search('');more(60);setMessage('')}}>{label} · {data[k].length}</button>)}
       <a href="/profit-tracker/admin-review" style={{color:'#7dd3fc'}}>Registro completo</a>
     </div>
     <div style={{...flex,margin:'12px 0'}}>
-      <input type="search" aria-label="Filtra scadenze" style={{...button,cursor:'text',flex:'1 1 190px'}} placeholder="Book o intestatario" value={query} onChange={e=>{search(e.target.value);setIds([]);more(60)}}/>
+      <input type="search" disabled={busy} aria-label="Filtra scadenze" style={{...button,cursor:'text',flex:'1 1 190px'}} placeholder="Book o intestatario" value={query} onChange={e=>{search(e.target.value);setIds([]);more(60);setMessage('')}}/>
       <button style={button} onClick={()=>router.refresh()}>Aggiorna scadenze</button>
-      {group!=='next' && <button disabled={busy||!selected.length} style={{...button,opacity:selected.length?1:.55}} onClick={()=>send(selected)}>Apri selezionati · {selected.length}</button>}
+      {group!=='next' && <>
+        <button type="button" disabled={busy||!eligible.length} style={button}
+          onClick={()=>{setIds(allSelected?[]:eligible.map(r=>r.id));setMessage('')}}>
+          {allSelected?'Deseleziona tutti':'Seleziona tutti'} · {eligible.length}
+        </button>
+        <button type="button" disabled={busy||!batch.length} style={{...button,opacity:batch.length?1:.55}}
+          onClick={()=>send(batch)}>{batch.length===selected.length?'Apri selezionati':'Apri primo gruppo'} · {batch.length}</button>
+      </>}
     </div>
     {group==='unknown' && <p>I conti senza storico hanno una prima verifica distribuita su 30 giorni, tenendo conto delle pause. Sono già inclusi nelle altre due liste.</p>}
-    {group!=='next' && <small>Una sola app per intestatario alla volta. L’apertura non cambia la scadenza.</small>}
+    {group!=='next' && <small>{selected.length} selezionati. Massimo 30 per invio, uno per intestatario. {selected.length>batch.length && 'Gli altri restano selezionati per il prossimo invio.'}</small>}
     <div role="status" style={{color:'#fde68a'}}>{busy?'Invio…':message}</div>
     <div style={{maxHeight:420,overflowY:'auto',marginTop:8}}>
       {!shown.length && <p>{query?'Nessuna corrispondenza.':'Nessun conto in questa fascia.'}</p>}
       {shown.map(r=>{
-        const checked = ids.includes(r.id)
+        const checked = picked.has(r.id)
         const disabled = !key(r)||!r.nome||busy
         return <div key={r.id} style={{...flex,borderTop:'1px solid #2a435a',padding:'10px 4px'}}>
           <label style={{flex:'1 1 230px'}}>{group!=='next' && <input type="checkbox" checked={checked}
-            disabled={disabled||(!checked&&(selected.length>=30||selected.some(v=>key(v)===key(r))))}
+            disabled={disabled}
             onChange={()=>setIds(checked?ids.filter(id=>id!==r.id):[...ids,r.id])}/>} <strong>{r.nome}</strong> · {r.intestatario}</label>
           <div style={{flex:'1 1 190px',fontSize:13}}>{r.last ? <>Ultima {date(r.last)} · {r.days} gg<br/><strong style={{color:group==='due'?'#fbbf24':'#86efac'}}>Scadenza {date(r.deadline)}</strong></>:<><span>Senza storico</span><br/><strong style={{color:'#7dd3fc'}}>Prima verifica {date(r.deadline)}</strong></>}</div>
           {group!=='next' && <button style={button} disabled={disabled} onClick={()=>send([r])}>Apri app</button>}
