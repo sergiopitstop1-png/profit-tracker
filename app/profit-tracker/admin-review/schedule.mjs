@@ -64,6 +64,10 @@ export function schedule(rows, today, history = [], reviews = []) {
 }
 
 const SITO_PRINCIPALE_BOOK = {
+  ...Object.fromEntries('888casino admiralbet betfair betsson domusbet gioca7 goldbet leovegas marathonbet mylotteriesplay sportbet starcasino sunbet vincitu williamhill winamax codere betflag'.split(' ').map(key=>[key,'https://www.'+key+'.it/'])),
+  mylotteries: 'https://www.mylotteriesplay.it/',
+  '888': 'https://www.888casino.it/',
+  eplay: 'https://www.eplay24.it/',
   snai: 'https://www.snai.it/',
   sisal: 'https://www.sisal.it/',
   eurobet: 'https://www.eurobet.it/',
@@ -79,17 +83,31 @@ const SITO_PRINCIPALE_BOOK = {
   betpoint: 'https://www.betpoint.it/',   // 07/12/2026: prima usava l'ultimo indirizzo visto (b2b.betpoint.it → ERR_EMPTY_RESPONSE)
 }
 
-export function destination(name, mode='auto') {
-  const key = name.toLowerCase().replace(/[^a-z0-9]/g,'')
-  if (mode==='chrome' || (mode==='auto' && key==='quigioco')) {
-    if (!Object.hasOwn(SITO_PRINCIPALE_BOOK,key)) return null
-    return {azione:'apri',url:SITO_PRINCIPALE_BOOK[key]}
-  }
-  return {azione:'app',url:name}
+const bookKey = name => String(name || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'')
+
+export function destination(name,host) {
+  const key = bookKey(name)
+  if (Object.hasOwn(SITO_PRINCIPALE_BOOK,key)) return {azione:'apri',url:SITO_PRINCIPALE_BOOK[key]}
+  if (typeof host !== 'string' || !/^(?:[a-z0-9-]+\.)+it$/i.test(host)) return null
+  return {azione:'apri',url:'https://'+host.toLowerCase()+'/'}
 }
 
-export function commands(ids, rows, mode='auto') {
-  if (!['auto','app','chrome'].includes(mode)) return null
+export async function resolveSites(db,ids,rows) {
+  const selected = rows.filter(r=>ids.includes(String(r.id)))
+  const keys = [...new Set(selected.filter(r=>!destination(r.nome)).map(r=>bookKey(r.nome)))]
+  const hosts = new Map()
+  await Promise.all(keys.map(async key=>{
+    if (!key) return
+    const peers = rows.filter(r=>bookKey(r.nome)===key).map(r=>r.id)
+    const {data} = await db.from('book_attivita').select('host').in('book_id',peers)
+      .not('host','is',null).order('data',{ascending:false}).order('id',{ascending:false}).limit(100)
+    const host = data?.find(r=>destination(key,r.host))?.host
+    if (host) hosts.set(key,host)
+  }))
+  return selected.map(r=>({...r,host:hosts.get(bookKey(r.nome))}))
+}
+
+export function commands(ids, rows) {
   if (!Array.isArray(ids) || !ids.length || ids.length > 30) return null
   const phones = new Set()
   const grouped = new Map()
@@ -99,10 +117,10 @@ export function commands(ids, rows, mode='auto') {
     const key = row.intestatario.trim().toLowerCase()
     if (phones.has(key)) return null
     phones.add(key)
-    const target = destination(row.nome,mode)
+    const target = destination(row.nome,row.host)
     if (!target) return null
-    if (!grouped.has(row.nome)) grouped.set(row.nome,{...target,intestatari:[]})
-    grouped.get(row.nome).intestatari.push(row.intestatario)
+    if (!grouped.has(target.url)) grouped.set(target.url,{...target,intestatari:[]})
+    grouped.get(target.url).intestatari.push(row.intestatario)
   }
   return [...grouped.values()]
 }
