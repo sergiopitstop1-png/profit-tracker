@@ -4053,13 +4053,8 @@ const agendaOggiLucy = () => books
   .map(b => ({ book: b, agenda: getAzioniOggi(b) }))
   .filter(x => x.agenda !== null)
 
-// Il tastino (e il pulsante "Prepara bet" della pagina) fa partire da solo "⚽ Prepara bet", ma solo se le bet di oggi non ci sono già.
-// Le quote TheRundown passano dalla cache del server (senza "forza quote"): aprire la pagina più volte non brucia datapoint.
-async function preparaOggiDaFare() {
-  if (lucySportLoading || lucySportProposte.length > 0 || !books.length) return
-  if (await ripristinaProposteSalvate()) return   // le bet di oggi erano già state generate e salvate: si rimettono com'erano
-  generaLucySport(agendaOggiLucy().concat(agendaRecuperoLucy()), false)
-}
+// Preparazione sospesa anche per le richieste da schede già aperte.
+async function preparaOggiDaFare() { return }
 
 // 14/10/2026 — BET SALVATE: le bet generate da Lucy si salvano su Supabase (tabella lucy_proposte_giorno, una riga al giorno).
 // Se ricarichi il Profit Tracker tornano com'erano (stesse quote di quando le hai generate, "Prepara bet" le rigenera) e
@@ -8931,7 +8926,6 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <button style={btn('#2563eb')} onClick={() => setShowAgendaPopup(true)}>📋 Agenda di oggi · {agendaOggi.length}</button>
               <button style={btn('#d97706')} onClick={() => setSlotPopup('')}>🎰 Slot consigliate</button>
-              <button style={btn('#0ea5e9', !lucySportLoading)} disabled={lucySportLoading} onClick={() => generaLucySport(agendaOggi.concat(agendaRecuperoLucy()), false)}>{lucySportLoading ? '⏳ Lucy sta calcolando…' : '⚽ Prepara bet'}</button>
               <button style={btn('#0f766e', lucySportProposte.length > 0 || pronoxDaFare > 0)} disabled={!lucySportProposte.length && !pronoxDaFare} onClick={() => setLucyTabellaAperta(true)}>📊 Tabella bet{lucySportProposte.length ? ` · ${cont.fatte}/${cont.tot} fatte` : ''}{pronoxDaFare ? ` · 🎯 ${pronoxDaFare}` : ''}</button>
               <button style={btn('#7c3aed', lucyLiveProposte.length > 0)} disabled={!lucyLiveProposte.length} onClick={() => setLucyLiveTabellaAperta(true)}>🎰 Tabella Live{lucyLiveProposte.length ? ` · ${lucyLiveProposte.length}` : ''}</button>
               <button style={btn('#16a34a', lucySportProposte.length > 0)} disabled={!lucySportProposte.length} onClick={confermaGiocateLucy}>✓ Conferma e archivia</button>
@@ -8990,9 +8984,6 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
                       style={{ ...inputNum, width: 60 }} />
                     <span style={{ fontSize: 11, color: '#cbd5e1' }}>%</span>
                   </div>
-                  <button disabled={lucySportLoading} onClick={() => generaLucySport(agendaOggi.concat(agendaRecuperoLucy()), true)}
-                    title="Ignora la cache di 15 minuti e richiede nuove quote a TheRundown: usa nuovi datapoint"
-                    style={{ background: '#7c3aed', color: 'white', border: 0, borderRadius: 9, padding: '8px 11px', fontSize: 11, fontWeight: 900, cursor: lucySportLoading ? 'default' : 'pointer', opacity: lucySportLoading ? 0.6 : 1 }}>🔄 Aggiorna quote</button>
                   {confermateOggiLucy().length > 0 && (
                     <button onClick={azzeraConfermeOggiLucy} title="Cancella solo la memoria operativa delle bet confermate oggi"
                       style={{ background: '#7f1d1d', color: '#fecaca', border: '1px solid #991b1b', borderRadius: 8, padding: '8px 10px', fontSize: 11, fontWeight: 900, cursor: 'pointer' }}>↺ Azzera conferme oggi</button>
@@ -9294,14 +9285,6 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
                 ↺ AZZERA CONFERME OGGI
               </button>
             )}
-            <button style={{ ...tinyBlueButton, marginLeft:'auto' }} disabled={lucySportLoading} onClick={() => generaLucySport(agendaOggi.concat(agendaRecuperoLucy()), false)}>
-            {lucySportLoading ? '⏳ Lucy sta calcolando…' : '⚽ PREPARA INCROCI SPORT'}
-          </button>
-            <button disabled={lucySportLoading} onClick={()=>generaLucySport(agendaOggi.concat(agendaRecuperoLucy()), true)}
-              title="Ignora la cache di 15 minuti e richiede nuove quote a TheRundown: usa nuovi datapoint"
-              style={{background:'#7c3aed',color:'white',border:0,borderRadius:9,padding:'8px 11px',fontSize:10,fontWeight:900,cursor:lucySportLoading?'default':'pointer',opacity:lucySportLoading?.6:1}}>
-              🔄 AGGIORNA QUOTE
-            </button>
             <button onClick={()=>setLucyTabellaAperta(true)} disabled={!lucySportProposte.length}
               style={{background:lucySportProposte.length?'#0f766e':'#334155',color:'white',border:0,borderRadius:9,padding:'8px 11px',fontSize:10,fontWeight:900,cursor:lucySportProposte.length?'pointer':'default'}}>
               📋 TABELLA BET
@@ -9533,7 +9516,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
           Se oggi un conto deve fare Casinò Live, Lucy cerca 5 amici fra gli altri conti in Profilazione, anche se oggi non avevano una lavorazione propria.
         </div>
         {lucyLiveProposte.length === 0 ? (
-          <div style={{fontSize:11,color:'#64748b'}}>Premi “PREPARA INCROCI SPORT”: Lucy prepara insieme anche gli eventuali incroci Live di oggi.</div>
+          <div>Preparazione sospesa. Consulta Oggi da fare per le scadenze.</div>
         ) : (
           <div style={{display:'flex',flexDirection:'column',gap:9}}>
             {lucyLiveProposte.map((p,idx)=>(
