@@ -130,6 +130,7 @@ export default function AvvisiContiPanel({ books, setBooks, avvisi, setAvvisi, r
   const [azione, setAzione] = useState(null)      // { id, modo: 'fatto' | 'rimanda', data }
   const [salvando, setSalvando] = useState(false)
   const [popupNote, setPopupNote] = useState(false)
+  const [cercaNota, setCercaNota] = useState('')   // 14/12/2026: ricerca nel popup note (book, cliente, testo)
   const [sequenza, setSequenza] = useState(false)
   // ─── NOTE LETTE DALL'AI (tabella note_ai, route /api/note-ai) ───
   const [noteAi, setNoteAi] = useState(null)          // null = non ancora caricate
@@ -752,19 +753,28 @@ export default function AvvisiContiPanel({ books, setBooks, avvisi, setAvvisi, r
         )
       })()}
 
-      {popupNote && (
+      {popupNote && (() => {
+        // tutte le parole cercate devono comparire tra book, cliente e testo della nota (senza badare a maiuscole e accenti)
+        const parole = norm(cercaNota).split(' ').filter(Boolean)
+        const noteViste = noteAtt.filter(b => { const testo = norm(`${b.nome} ${b.intestatario} ${b.note}`); return parole.every(x => testo.includes(x)) })
+        return (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(2,6,23,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2100, padding: 16 }} onClick={() => setPopupNote(false)}>
           <div onClick={e => e.stopPropagation()} style={{ background: '#0f172a', border: '1px solid rgba(251,191,36,0.45)', borderRadius: 16, padding: 18, width: 'min(760px, 100%)', maxHeight: '85vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <div style={{ fontSize: 16, fontWeight: 900, color: '#fbbf24' }}>📝 Book con note da attenzionare · {noteAtt.length}</div>
+              <div style={{ fontSize: 16, fontWeight: 900, color: '#fbbf24' }}>📝 Book con note da attenzionare · {parole.length ? `${noteViste.length} di ${noteAtt.length}` : noteAtt.length}</div>
               <button style={btn('#94a3b8')} onClick={() => setPopupNote(false)}>Chiudi</button>
             </div>
             <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10 }}>Note senza parole chiave, oppure con testo in più per cui l'AI propone qualcosa. 🤖 legge la nota e propone gli avvisi: li puoi correggere prima di confermare. Il testo originale resta sempre nello storico.</div>
+            <div style={{ position: 'sticky', top: -18, zIndex: 1, background: '#0f172a', padding: '6px 0 8px', display: 'flex', gap: 6 }}>
+              <input autoFocus value={cercaNota} onChange={e => setCercaNota(e.target.value)} placeholder="🔍 Cerca per book, cliente o testo (es. 888 tamagni)" style={{ ...inp, flex: 1 }} />
+              {cercaNota && <button style={btn('#94a3b8')} onClick={() => setCercaNota('')}>✕ Pulisci</button>}
+            </div>
+            {noteAtt.length > 0 && noteViste.length === 0 && <div style={{ color: '#64748b', fontSize: 13 }}>Nessun conto trovato con questa ricerca.</div>}
             {aiInCorso > 0 && <div style={{ fontSize: 12, color: '#c4b5fd', marginBottom: 8 }}>🤖 Sto leggendo le note nuove… ({aiInCorso})</div>}
             {aiErrore && <div style={{ fontSize: 12, color: '#fca5a5', marginBottom: 8 }}>⚠️ {aiErrore}</div>}
             {noteAtt.length === 0 && <div style={{ color: '#64748b', fontSize: 13 }}>Nessuna nota da attenzionare 👌</div>}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {noteAtt.sort((a, b) => norm(a.nome).localeCompare(norm(b.nome)) || norm(a.intestatario).localeCompare(norm(b.intestatario))).map(b => {
+              {noteViste.sort((a, b) => norm(a.nome).localeCompare(norm(b.nome)) || norm(a.intestatario).localeCompare(norm(b.intestatario))).map(b => {
                 const r = rigaAi(b); const ris = r?.risultato; const bz = bozzaDi(b)
                 return (
                 <div key={b.id} style={{ background: 'rgba(11,18,32,0.75)', border: '1px solid rgba(51,65,85,0.7)', borderRadius: 10, padding: '8px 10px' }}>
@@ -819,7 +829,8 @@ export default function AvvisiContiPanel({ books, setBooks, avvisi, setAvvisi, r
             </div>
           </div>
         </div>
-      )}
+        )
+      })()}
     </>
   )
 }
