@@ -73,8 +73,34 @@ test('stable first review, overdue until real operation, no invented history',()
   const sample = initial.next[300]
   const one = [rows[Number(sample.id)]]
   assert.equal(schedule(one,sample.deadline).due[0].deadline,sample.deadline)
-  assert.equal(schedule(rows,'2027-01-14').due.length,1052)
+  assert.equal(schedule(rows,'2027-01-14').due.length,initial.next.filter(r=>r.deadline==='2026-12-15').length)
   const updated = schedule([{...one[0],last:'2027-01-14'}],'2027-01-14')
   assert.equal(updated.unknown.length,0)
   assert.equal(updated.next[0].deadline,'2027-02-13')
+})
+
+test('two empty days postpone the whole calendar without changing activity dates',()=>{
+  const rows=[{id:1,last:'2026-11-14'},{id:2,last:'2026-11-15'},{id:3,last:null}]
+  const a=schedule(rows,'2026-12-14')
+  const b=schedule(rows,'2026-12-16')
+  assert.equal(b.pauses,2)
+  assert.equal(b.due.length,1)
+  assert.equal(b.due[0].deadline,'2026-12-16')
+  assert.equal(b.due[0].days,32)
+  assert.equal(b.next.find(r=>r.id==='2').deadline,'2026-12-17')
+  assert.equal(age(a.unknown[0].deadline,b.unknown[0].deadline),2)
+})
+test('real operations resume the calendar and reset only their own deadline',()=>{
+  const rows=[{id:1,last:'2026-12-17'},{id:2,last:'2026-11-15'}]
+  const history=['2026-11-14','2026-12-16','2026-12-17'].map(data=>({data,rec:{bookId:1,manualeProf:true,tipoOp:'Sport'}}))
+  const result=schedule(rows,'2026-12-18',history)
+  assert.equal(result.pauses,2)
+  assert.equal(result.due[0].deadline,'2026-12-17')
+  assert.equal(result.next[0].deadline,'2027-01-16')
+})
+test('no work scheduled means no pause, notes and promos do not count',()=>{
+  const rows=[{id:1,last:'2026-11-16'}]
+  const result=schedule(rows,'2026-12-17',[{data:'2026-12-16',rec:{bookId:1,manualeProf:true,tipoOp:'Promo / VXT'}}],[{book_id:'1',activity_date:null}])
+  assert.equal(result.pauses,1)
+  assert.equal(result.due[0].deadline,'2026-12-17')
 })
