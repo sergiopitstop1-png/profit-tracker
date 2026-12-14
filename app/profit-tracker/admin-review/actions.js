@@ -8,7 +8,7 @@ export async function submitReview(id, action, date, note) {
   const {data: {user}} = await db.auth.getUser()
   if (!user || typeof id !== 'string') return 'Sessione scaduta.'
   const {data: book} = await db.from('books').select('id,nome,intestatario')
-    .eq('user_id', user.id).eq('id', id).single()
+    .eq('id', id).single()
   if (!book) return 'Conto non disponibile.'
   if (action === 'app' && book.nome && book.intestatario) {
     const {error} = await db.from('comandi_telefoni').insert({
