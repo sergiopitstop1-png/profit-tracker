@@ -10,7 +10,7 @@ const control = {padding:'7px 10px', border:'1px solid #64748b', borderRadius:7,
 const button = {...control, cursor:'pointer'}
 const stamp = value => new Date(value).toLocaleString('it-IT', {timeZone:'Europe/Rome', dateStyle:'short', timeStyle:'short'})
 
-export default function Dashboard({rows, today, historyOK, ready: reviewsOK}) {
+export default function Dashboard({limited, unused, rows, today, historyOK, ready: reviewsOK}) {
   const router = useRouter()
   const ready = reviewsOK && historyOK
   const [query, search] = useState('')
@@ -36,6 +36,7 @@ export default function Dashboard({rows, today, historyOK, ready: reviewsOK}) {
   return <main style={{maxWidth:1150, margin:'24px auto', padding:20, color:'#142438', background:'#f5f8fc', borderRadius:14}}>
     <a href="/profit-tracker">← Profit Tracker</a>
     <h1 style={{fontSize:26,fontWeight:700}}>Controllo inattività</h1>
+    <p><strong>{rows.length} conti operativi</strong> · Esclusi {limited} con chiave inglese e {unused} non utilizzati.</p>
     <p>Al {format(today)} · Contano Sport e Casinò / slot registrati da Lucy o a mano e le date extra bonus confermate. Le operazioni in coda compaiono dopo la registrazione.</p>
     {!ready && historyOK && <p role="alert">Registro verifiche non disponibile. Controlla la migrazione e i permessi. Conteggi sospesi.</p>}
     {!historyOK && <p role="alert">Storico Lucy non disponibile. Conteggi sospesi per evitare risultati incompleti.</p>}
