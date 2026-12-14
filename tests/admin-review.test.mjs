@@ -44,3 +44,22 @@ test('wrench rules, ordinary notes and unused accounts', () => {
   assert.deepEqual(result.map(r=>r.id),[221,223,224])
   assert.ok(result.every(r=>!('note' in r)))
 })
+
+import { schedule, commands } from '../app/profit-tracker/admin-review/schedule.mjs'
+test('daily deadlines, missing history and automatic rescheduling',()=>{
+  const books = [1,2,3].map(id=>({id,nome:'A',intestatario:'X'+id}))
+  const history = ['2026-11-14','2026-11-15'].map((data,i)=>({data,rec:{bookId:i+1,manualeProf:true,tipoOp:'Sport'}}))
+  const run = ()=>schedule(summarize(books,history,[],'2026-12-14'),'2026-12-14')
+  assert.deepEqual(run().due.map(r=>r.id),['1'])
+  assert.equal(run().unknown.length,1)
+  assert.equal(run().next[0].deadline,'2026-12-15')
+  history.push({data:'2026-12-14',rec:{bookId:1,manualeProf:true,tipoOp:'Casinò / slot'}})
+  assert.equal(run().due.length,0)
+  assert.equal(run().next.find(r=>r.id==='1').deadline,'2027-01-13')
+})
+test('ADB groups by app, rejects duplicate phones and stale ids',()=>{
+  const rows = ['Anna','Sergio',' anna '].map((intestatario,i)=>({id:i,nome:'A',intestatario}))
+  assert.deepEqual(commands(['0','1'],rows),[{azione:'app',url:'A',intestatari:['Anna','Sergio']}])
+  assert.equal(commands(['0','2'],rows),null)
+  assert.equal(commands(['4'],rows),null)
+})
