@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "../../../lib/supabase-server";
 import Dashboard from "./Dashboard";
-import { summarize, romeDay } from "./activity.mjs";
+import { category, summarize, romeDay } from "./activity.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -23,13 +23,14 @@ export default async function AdminReviewPage() {
     }
   }
   const [books, history, reviews] = await Promise.all([
-    read("books", "id,nome,intestatario", "id"),
+    read("books", "id,nome,intestatario,note,sport_bloccato", "id"),
     read("lucy_bet_confermate", "data,rec", "key"),
     read("admin_reviews", "id,book_id,activity_date,note,created_at", "id")
   ]);
   if (!books) return <p role="alert">Impossibile caricare i conti.</p>;
   const today = romeDay();
   reviews?.sort((a,b) => String(b.created_at).localeCompare(String(a.created_at)));
-  return <Dashboard rows={summarize(books, history ?? [], reviews ?? [], today)}
+  return <Dashboard limited={books.filter(b => category(b) === 'limited').length}
+    unused={books.filter(b => category(b) === 'unused').length} rows={summarize(books, history ?? [], reviews ?? [], today)}
     today={today} historyOK={history !== null} ready={reviews !== null} />;
 }
