@@ -22,7 +22,7 @@ export default function Dashboard({limited, unused, rows, today, historyOK, read
   const visible = matches.filter(r => filter === 'Tutti' || band(r.days) === filter)
   function send(row, action, form) {
     if (busy) return
-    if (action === 'app' && !window.confirm('Aprire ' + row.nome + ' sul telefono di ' + row.intestatario + '?')) return
+    if (action === 'app' && !window.confirm('Aprire in Chrome ' + row.nome + ' sul telefono di ' + row.intestatario + '?')) return
     const values = form && new FormData(form)
     report('')
     start(async () => {
@@ -55,7 +55,7 @@ export default function Dashboard({limited, unused, rows, today, historyOK, read
         <span style={{color:r.days>=30?'#aa350e':'#17456c',minWidth:170}}>{!ready?'Dato indisponibile':r.days===null?'Senza data':format(r.last)+' · '+r.days+' gg'}</span>
         <span>Verifica {r.log.length ? stamp(r.log[0].created_at) : '—'}</span>
         <button style={button} disabled={busy} aria-expanded={selected===r.id} onClick={()=>open(selected===r.id?null:r.id)}>{selected===r.id?'Chiudi':'Registro'}</button>
-        <button style={button} disabled={busy||!r.nome||!r.intestatario} onClick={()=>send(r,'app')}>Apri app</button>
+        <button style={button} disabled={busy||!r.nome||!r.intestatario} onClick={()=>send(r,'app')}>Apri in Chrome</button>
       </div>
       {selected===r.id && <div style={{marginTop:16}}>
         {historyOK && <p>Ultima operazione Sport o Casinò / slot nel registro: {format(r.candidate)}</p>}
