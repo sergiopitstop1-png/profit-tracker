@@ -4,7 +4,6 @@
 // Tutto ciò che c'è da fare oggi in un'unica pagina, per sezione, con ✓ Fatto e ⏭ Rimanda (con la data).
 // Le voci non si copiano: vengono ricalcolate dalle fonti che esistono già.
 //   • Bet e incroci di Lucy, sessioni Live, conti da movimentare, avvisi, profilazioni mirate → fotografia che il Profit Tracker
-//     salva nel browser (localStorage). Il tastino "Oggi da fare" fa partire anche "Prepara bet" se le bet di oggi non ci sono ancora.
 //   • Masaniello di recupero → bet già confermate (recupero_bets) + scheda che Lucy propone (calcolata qui con la stessa funzione del pannello)
 //   • Promo che scadono oggi → tabella promo_bonus, letta qui
 //   • Le mail NON ci sono: si controllano dalla tab Lucy Mail
@@ -33,7 +32,6 @@ const APRI = {
 const NOME_PARTE = { bet_mant: 'mantenimento', bet_prof: 'profilazione e recupero', masaniello: 'Masaniello', profiliamo: 'Profiliamo', conti: 'conti', live: 'Live', mirate: 'mirate' }
 
 const CHIAVE_APRI = 'profittracker_oggi_apri'   // la pagina chiede al Profit Tracker di aprire una scheda (Tabella bet, Live, Masaniello...)
-const CHIAVE_RICHIESTA = 'profittracker_oggi_richiesta'   // la pagina chiede al Profit Tracker di preparare le bet
 const ETA_MAX_MIN = 30   // oltre questo tempo la fotografia del Profit Tracker si considera vecchia
 
 const card = { border: '1px solid rgba(71,85,105,0.7)', borderRadius: 14, background: 'rgba(15,23,42,0.85)', marginBottom: 14, overflow: 'hidden' }
@@ -46,13 +44,12 @@ function leggiFoto() {
   } catch { return null }
 }
 
-export default function DaFareClient() {
+export default function DaFareClient({children, dueCount = 0}) {
   const [oggi, setOggi] = useState(() => dataIso())
   const [foto, setFoto] = useState(null)
   const [righe, setRighe] = useState([])
   const [dati, setDati] = useState(null)             // dati del Masaniello di recupero: { piano, bets, righe, esiti }
   const [promo, setPromo] = useState([])              // righe di promo_bonus che scadono oggi
-  const [richiesta, setRichiesta] = useState(false)   // ho chiesto al Profit Tracker di preparare le bet
   const [errori, setErrori] = useState([])
   const [tabellaMancante, setTabellaMancante] = useState(false)
   const [caricamento, setCaricamento] = useState(true)
@@ -63,7 +60,6 @@ export default function DaFareClient() {
   const [betFatte, setBetFatte] = useState([])         // bet confermate negli ultimi 30 giorni (per lo storico del cliente)
   const [mostraRimandate, setMostraRimandate] = useState(true)
   const [ora, setOra] = useState(() => Date.now())
-  const [altre, setAltre] = useState(0)             // 28/10/2026: quante azioni di mantenimento in più ha chiesto oggi ("Ne faccio un'altra")
 
   const carica = useCallback(async () => {
     const giorno = dataIso()
@@ -130,14 +126,6 @@ export default function DaFareClient() {
   }, [])
 
   useEffect(() => { carica() }, [carica])
-  useEffect(() => {
-    try { const a = JSON.parse(localStorage.getItem('profittracker_oggi_altre') || 'null'); setAltre(a && a.giorno === oggi && Number.isFinite(a.n) ? a.n : 0) } catch { setAltre(0) }
-  }, [oggi])
-  function neFaccioUnAltra() {
-    const n = altre + 1
-    setAltre(n)
-    try { localStorage.setItem('profittracker_oggi_altre', JSON.stringify({ giorno: oggi, n })) } catch { /* storage bloccato: vale solo finché la pagina resta aperta */ }
-  }
   useEffect(() => ricordaPosizioneFinestra(), [])
 
   // la fotografia cambia quando lavori nel Profit Tracker in un'altra scheda; ogni minuto si aggiorna anche l'età
@@ -177,19 +165,8 @@ export default function DaFareClient() {
     return costruisciLista({ voci, righe, oggi })
   }, [fotoDiOggi, dati, schedaMas, promo, righe, oggi, ora])
 
-  // 28/10/2026 · UNA AZIONE AL GIORNO. Le azioni di mantenimento (bet, Live, conti) si mostrano una alla volta; Profiliamo e mirate stanno
-  // negli avvisi rossi della Dashboard; le bet di profilazione e recupero sono facoltative. Tutto il resto resta una lista.
-  const focus = useMemo(() => {
-    const per = (id) => lista.sezioni.find(x => x.id === id)?.voci || []
-    const candidate = SEZIONI_FOCUS.flatMap(per)
-    const chiuseOggi = lista.fatte.filter(v => SEZIONI_FOCUS.includes(v.sezione) && !/saltata|rimandata/i.test(v.nota || '') && !righe.some(r => r.chiave === v.key && r.tag === 'saltata')).length
-    const saltateOggi = righe.filter(r => r.giorno === oggi && r.tag === 'saltata' && SEZIONI_FOCUS.includes(r.sezione)).length
-    const chiuse = chiuseOggi + saltateOggi
-    const visibile = candidate.length > 0 && chiuse < 1 + altre
-    return { candidate, voce: visibile ? candidate[0] : null, chiuse, chiuseOggi, saltateOggi, facoltative: per('bet_prof').length }
-  }, [lista, righe, oggi, altre])
   const nLista = useMemo(() => lista.sezioni.filter(x => !SEZIONI_NASCOSTE.includes(x.id)).reduce((n, x) => n + x.voci.length, 0), [lista])
-  const daFareOggi = nLista + (focus.voce ? 1 : 0)
+  const daFareOggi = nLista + dueCount
 
   // il Profit Tracker (altra scheda) legge questo numero per scriverlo sul tastino "Oggi da fare"
   useEffect(() => {
@@ -242,17 +219,7 @@ export default function DaFareClient() {
   }, [lista])
   const fatteAltre = useMemo(() => lista.fatte.filter(v => !['bet_prof', 'masaniello', 'profiliamo', 'mirate'].includes(v.sezione)), [lista])
 
-  const statoBet = fotoDiOggi?.bet?.stato || null
-  const betNonPronte = !fotoDiOggi || statoBet === 'in_corso' || statoBet === 'da_preparare'
-  // se le bet non sono ancora state preparate le chiedo io, una sola volta (le quote passano dalla cache del server)
-  useEffect(() => {
-    if (statoBet === 'da_preparare' && !richiesta) {
-      try { localStorage.setItem(CHIAVE_RICHIESTA, String(Date.now())); setRichiesta(true) } catch { /* storage bloccato: resta il pulsante manuale */ }
-    }
-  }, [statoBet, richiesta])
-  function chiediPreparaBet() {
-    try { localStorage.setItem(CHIAVE_RICHIESTA, String(Date.now())); setRichiesta(true) } catch { setErrori(prev => [...prev, 'Non riesco a contattare il Profit Tracker: apri la Dashboard e premi Prepara bet.']) }
-  }
+  const betNonPronte = false
 
   // Registro delle operazioni di profilazione: ogni "Fatto" sulle righe Profiliamo diventa memoria per cliente
   const bookIdProfiliamo = (key) => { const p = String(key).split('|'); return p[0] === 'profiliamo' ? (p[1] === 'residuo' ? p[3] : p[2]) : null }
@@ -329,7 +296,7 @@ export default function DaFareClient() {
   }
 
   const puoSalvare = !tabellaMancante
-  const t = { ...lista.totali, daFare: daFareOggi }
+  const t = { ...lista.totali, daFare: nLista }
 
   const chip = (testo, colore) => <span style={{ border: `1px solid ${colore}`, color: colore, borderRadius: 999, padding: '3px 11px', fontWeight: 800, fontSize: 12 }}>{testo}</span>
 
@@ -413,6 +380,8 @@ export default function DaFareClient() {
         <style>{`@keyframes attendiLucy { 0%,100% { opacity: 1 } 50% { opacity: .25 } } .attendi-lucy { animation: attendiLucy 1s ease-in-out infinite }`}</style>
         <h1 style={{ fontSize: 26, fontWeight: 900, margin: '8px 0 2px' }}>📋 Oggi da fare</h1>
         <div style={{ color: '#94a3b8', fontSize: 14, textTransform: 'capitalize', marginBottom: 12 }}>{dataLunga(oggi)}</div>
+        {children}
+        <h2 style={{fontWeight:800}}>Altre attività</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
           {chip(`${t.daFare} da fare`, t.daFare ? '#fbbf24' : '#4ade80')}
           {chip(`${t.fatte} fatte`, '#4ade80')}
@@ -427,77 +396,12 @@ export default function DaFareClient() {
         {errori.map((e, i) => (
           <div key={i} style={{ ...card, borderColor: 'rgba(248,113,113,0.6)', padding: '9px 14px', color: '#fecaca', fontSize: 13 }}>⚠️ {e}</div>
         ))}
-        {fotoDiOggi && statoBet === 'in_corso' && (
-          <div style={{ ...card, borderColor: 'rgba(56,189,248,0.6)', padding: '10px 14px', color: '#bae6fd', fontSize: 13.5 }}>
-            ⏳ Lucy sta preparando le bet di oggi (calendari e quote): tra poco compaiono qui da sole.
-          </div>
-        )}
-        {fotoDiOggi && statoBet === 'da_preparare' && (
-          <div style={{ ...card, borderColor: 'rgba(251,191,36,0.6)', padding: '12px 14px', color: '#fde68a', fontSize: 13.5, lineHeight: 1.5, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ flex: '1 1 260px' }}>⚽ Le bet e gli incroci di oggi non sono ancora stati preparati{richiesta ? ': ho chiesto al Profit Tracker di farlo, se non parte controlla che sia aperto in un\'altra scheda.' : '. Di solito li prepara il tastino Oggi da fare della Dashboard.'}</span>
-            <button type="button" onClick={chiediPreparaBet} style={{ ...btnBase, background: '#0ea5e9', color: 'white' }}>⚽ Prepara bet ora</button>
-          </div>
-        )}
-        {fotoDiOggi && statoBet === 'nessuna' && (
-          <div style={{ ...card, padding: '9px 14px', color: '#94a3b8', fontSize: 13 }}>⚽ Oggi Lucy non trova bet sport da incrociare.</div>
-        )}
-        {fotoDiOggi && statoBet === 'errore' && (
-          <div style={{ ...card, borderColor: 'rgba(248,113,113,0.6)', padding: '12px 14px', color: '#fecaca', fontSize: 13.5, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ flex: '1 1 260px' }}>⚠️ Le bet non si sono preparate: {fotoDiOggi.bet?.errore || 'errore sconosciuto'}</span>
-            <button type="button" onClick={chiediPreparaBet} style={{ ...btnBase, background: '#0ea5e9', color: 'white' }}>↻ Riprova</button>
-          </div>
-        )}
         {schedaMas?.errore && (
           <div style={{ ...card, borderColor: 'rgba(248,113,113,0.6)', padding: '9px 14px', color: '#fecaca', fontSize: 13 }}>⚠️ Masaniello: non riesco a calcolare la scheda proposta ({schedaMas.errore})</div>
-        )}
-        {!caricamento && !fotoDiOggi && (
-          <div style={{ ...card, borderColor: 'rgba(251,191,36,0.6)', padding: '12px 14px', color: '#fde68a', fontSize: 13.5, lineHeight: 1.5 }}>
-            ⚠️ Mancano bet, incroci, conti e avvisi di oggi: li prepara il Profit Tracker.{' '}
-            {foto ? `L'ultima fotografia è del ${dataIt(foto.giorno)}.` : "Non ce n'è ancora nessuna."} Apri il <a href="/profit-tracker" style={{ color: '#7dd3fc', fontWeight: 800 }}>Profit Tracker</a> (anche in un&apos;altra scheda) e questa pagina si aggiorna da sola.
-          </div>
         )}
         {fotoDiOggi && etaMin != null && etaMin > ETA_MAX_MIN && (
           <div style={{ ...card, borderColor: 'rgba(251,191,36,0.5)', padding: '9px 14px', color: '#fde68a', fontSize: 13 }}>
             ⏱ Bet, conti e avvisi sono aggiornati a {etaMin} minuti fa: tieni aperto il Profit Tracker per averli sempre freschi.
-          </div>
-        )}
-
-        {!caricamento && t.daFare === 0 && (fotoDiOggi || t.fatte > 0) && (
-          <div style={{ ...card, borderColor: 'rgba(74,222,128,0.5)', padding: '16px 14px', textAlign: 'center', color: '#86efac', fontWeight: 800, fontSize: 16 }}>✅ Non c&apos;è altro da fare per oggi</div>
-        )}
-
-        {fotoDiOggi && (focus.voce || focus.candidate.length > 0) && (
-          <div style={{ ...card, borderColor: 'rgba(251,191,36,0.7)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(30,41,59,0.9)', borderLeft: '4px solid #fbbf24' }}>
-              <span style={{ fontWeight: 900, fontSize: 15 }}>🎯 La tua azione di oggi</span>
-              <span style={{ marginLeft: 'auto', color: '#94a3b8', fontWeight: 700, fontSize: 12 }}>{focus.candidate.length > (focus.voce ? 1 : 0) ? `domani ne ricalcolo una nuova` : ''}</span>
-            </div>
-            {focus.voce ? (
-              <div>
-                {riga(focus.voce, 'focus')}
-                <div style={{ padding: '8px 14px 12px', borderTop: '1px solid rgba(51,65,85,0.6)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <button type="button" disabled={betNonPronte} onClick={() => apriNelProfitTracker(focus.voce.sezione === 'live' ? 'tabella_live' : 'tabella_bet')}
-                    style={{ ...btnBase, background: betNonPronte ? '#334155' : '#0ea5e9', color: betNonPronte ? '#94a3b8' : 'white', opacity: betNonPronte ? 0.7 : 1 }}>{focus.voce.sezione === 'live' ? '🎰 Apri la Tabella Live' : '📊 Apri la Tabella bet'} →</button>
-                  <span style={{ fontSize: 12, color: '#64748b' }}>Se oggi non la fai, domani Lucy ricalcola e te ne propone una: non si accumulano.</span>
-                </div>
-              </div>
-            ) : (
-              <div style={{ padding: '14px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span style={{ flex: '1 1 240px', color: '#86efac', fontWeight: 800, fontSize: 14.5 }}>
-                  {focus.chiuseOggi > 0 ? '✅ Azione di oggi fatta.' : '⏭ Per oggi l’hai lasciata: domani te ne ripropongo una.'} Hai tempo per un’altra?
-                </span>
-                <button type="button" onClick={neFaccioUnAltra} style={{ ...btnBase, background: '#16a34a', color: 'white' }}>➕ Ne faccio un’altra</button>
-              </div>
-            )}
-          </div>
-        )}
-        {fotoDiOggi && !focus.candidate.length && statoBet !== 'in_corso' && statoBet !== 'da_preparare' && (
-          <div style={{ ...card, padding: '10px 14px', color: '#94a3b8', fontSize: 13 }}>🎯 Oggi nessuna azione di mantenimento da fare.</div>
-        )}
-        {fotoDiOggi && focus.facoltative > 0 && (
-          <div style={{ ...card, padding: '9px 14px', color: '#94a3b8', fontSize: 12.5, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ flex: '1 1 240px' }}>⚽ {focus.facoltative} bet di profilazione e recupero: facoltative, non contano nel numero.</span>
-            <button type="button" disabled={betNonPronte} onClick={() => apriNelProfitTracker('tabella_bet')} style={{ ...btnBase, background: 'transparent', color: '#cbd5e1', borderColor: 'rgba(148,163,184,0.5)', padding: '6px 12px', fontSize: 12.5, opacity: betNonPronte ? 0.5 : 1 }}>📊 Apri la Tabella bet</button>
           </div>
         )}
 
@@ -524,11 +428,6 @@ export default function DaFareClient() {
                         style={{ ...btnBase, background: inAttesa ? '#334155' : '#0ea5e9', color: inAttesa ? '#94a3b8' : 'white', padding: '9px 16px', fontSize: 14, cursor: inAttesa ? 'not-allowed' : 'pointer', opacity: inAttesa ? 0.7 : 1 }}>{d.testo} →</button>
                     )
                   })}
-                  {betNonPronte && dest.some(d => d.dove === 'tabella_bet' || d.dove === 'tabella_live') && (
-                    <span className="attendi-lucy" style={{ fontWeight: 900, fontSize: 13, color: '#fde047' }}>
-                      {statoBet === 'in_corso' ? '⏳ Attendi: Lucy sta preparando le bet…' : '⏳ Le bet non sono ancora pronte: premi «Prepara bet ora» qui sopra'}
-                    </span>
-                  )}
                   <button type="button" onClick={() => setEspanse(p => ({ ...p, [s.id]: !aperta }))} style={{ ...btnBase, background: 'transparent', color: '#cbd5e1', borderColor: 'rgba(148,163,184,0.5)', padding: '7px 12px', fontSize: 12.5 }}>{aperta ? '▾ nascondi elenco' : `▸ vedi l'elenco (${s.id === 'bet' ? s.voci.length + (s.chiuse || []).length : s.voci.length})`}</button>
                 </div>
               </div>
