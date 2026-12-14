@@ -11,7 +11,7 @@ test('rolling thresholds', () => {
   assert.deepEqual([null,0,19,20,24,25,29,30].map(band),
     ['Senza data','0–19','0–19','20–24','20–24','25–29','25–29','30+'])
 })
-test('separate accounts, no reset by review, promo or unverified history', () => {
+test('separate accounts, no reset by review, promo or deposit', () => {
   const events = ['Sport','Promo / VXT','Ricarica'].map((tipoOp,i)=>({
     data:'2026-12-1'+i,rec:{bookId:'2',manualeProf:true,tipoOp}
   }))
@@ -20,5 +20,15 @@ test('separate accounts, no reset by review, promo or unverified history', () =>
   assert.equal(a.days,30)
   assert.equal(a.log.length,3)
   assert.equal(b.candidate,'2026-12-10')
-  assert.equal(b.days,null)
+  assert.equal(b.days,4)
+})
+
+test('processed Lucy slots count, later manual confirmation wins, non-books excluded', () => {
+  const events = [{data:'2026-12-01',rec:{bookId:1,manualeProf:true,tipoOp:'Casinò / slot'}},
+    {data:'2026-12-12',rec:{bookId:1,tipoOp:'Sport'}}]
+  const books = [{id:1,nome:'Sisal'},{id:2,nome:' Prop '},{id:3,nome:'Punti e Monete'}]
+  const rows = summarize(books,events,[], '2026-12-14')
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].days,13)
+  assert.equal(summarize(books,events,[{book_id:'1',activity_date:'2026-12-10'}],'2026-12-14')[0].days,4)
 })
