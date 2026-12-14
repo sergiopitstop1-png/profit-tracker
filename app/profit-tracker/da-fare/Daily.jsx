@@ -41,7 +41,10 @@ export default function Daily({data}) {
       <h2 style={{fontWeight:800,fontSize:20}}>Mantenimento · {data.due.length} in scadenza o scaduti</h2>
       <a style={{...button,background:'#126555'}} href="/profit-tracker/lucy-chat" target="_blank" rel="noopener">Apri chat Lucy ↗</a>
     </div>
-    <p style={{color:'#b7ccdf',fontSize:14,margin:'10px 0'}}>Scadenza a 30 giorni. Dopo lo screenshot conferma in chat e lascia aperto Profit Tracker per elaborare la coda. La lista si aggiorna al ritorno e ogni minuto.</p>
+    <p style={{color:'#b7ccdf',fontSize:14,margin:'10px 0'}}>Scadenza a 30 giorni più eventuali pause. Dopo lo screenshot conferma in chat e lascia aperto Profit Tracker per elaborare la coda. La lista si aggiorna al ritorno e ogni minuto.</p>
+    <p style={{color:'#a5e5ff',fontSize:14,marginBottom:12}}>{data.workedToday
+      ? 'Oggi risulta almeno una registrazione valida. Domani il calendario avanza normalmente.'
+      : data.due.length ? 'Se oggi non registri operazioni valide, a mezzanotte tutte le scadenze slittano di un giorno.' : 'Nessuna scadenza oggi. Il calendario avanza normalmente.'}</p>
     <div style={flex}>
       {Object.entries({due:'Oggi e arretrati',next:'Prossime',unknown:'Prime verifiche'}).map(([k,label])=>
         <button key={k} style={{...button,background:k===group?'#036699':'#16344d'}} aria-pressed={group===k}
@@ -53,7 +56,7 @@ export default function Daily({data}) {
       <button style={button} onClick={()=>router.refresh()}>Aggiorna scadenze</button>
       {group!=='next' && <button disabled={busy||!selected.length} style={{...button,opacity:selected.length?1:.55}} onClick={()=>send(selected)}>Apri selezionati · {selected.length}</button>}
     </div>
-    {group==='unknown' && <p>I conti senza storico hanno una prima verifica dal 15 dicembre 2026 al 13 gennaio 2027. Sono già inclusi nelle altre due liste.</p>}
+    {group==='unknown' && <p>I conti senza storico hanno una prima verifica distribuita su 30 giorni, tenendo conto delle pause. Sono già inclusi nelle altre due liste.</p>}
     {group!=='next' && <small>Una sola app per intestatario alla volta. L’apertura non cambia la scadenza.</small>}
     <div role="status" style={{color:'#fde68a'}}>{busy?'Invio…':message}</div>
     <div style={{maxHeight:420,overflowY:'auto',marginTop:8}}>
