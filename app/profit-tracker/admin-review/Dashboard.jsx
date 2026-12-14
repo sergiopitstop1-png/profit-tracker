@@ -10,8 +10,9 @@ const control = {padding:'7px 10px', border:'1px solid #64748b', borderRadius:7,
 const button = {...control, cursor:'pointer'}
 const stamp = value => new Date(value).toLocaleString('it-IT', {timeZone:'Europe/Rome', dateStyle:'short', timeStyle:'short'})
 
-export default function Dashboard({rows, today, historyOK, ready}) {
+export default function Dashboard({rows, today, historyOK, ready: reviewsOK}) {
   const router = useRouter()
+  const ready = reviewsOK && historyOK
   const [query, search] = useState('')
   const [filter, select] = useState('Tutti')
   const [selected, open] = useState(null)
@@ -35,9 +36,9 @@ export default function Dashboard({rows, today, historyOK, ready}) {
   return <main style={{maxWidth:1150, margin:'24px auto', padding:20, color:'#142438', background:'#f5f8fc', borderRadius:14}}>
     <a href="/profit-tracker">← Profit Tracker</a>
     <h1 style={{fontSize:26,fontWeight:700}}>Controllo inattività</h1>
-    <p>Al {format(today)} · Giorni dall’ultima operazione extra bonus confermata. Accessi, saldi e semplici verifiche non azzerano il conteggio.</p>
-    {!ready && <p role="alert">Registro verifiche non disponibile. Controlla la migrazione e i permessi. Conteggi sospesi.</p>}
-    {!historyOK && <p role="alert">Storico Lucy non disponibile. Le date suggerite sono sospese.</p>}
+    <p>Al {format(today)} · Contano Sport e Casinò / slot registrati da Lucy o a mano e le date extra bonus confermate. Le operazioni in coda compaiono dopo la registrazione.</p>
+    {!ready && historyOK && <p role="alert">Registro verifiche non disponibile. Controlla la migrazione e i permessi. Conteggi sospesi.</p>}
+    {!historyOK && <p role="alert">Storico Lucy non disponibile. Conteggi sospesi per evitare risultati incompleti.</p>}
     <div style={{display:'flex', gap:8, flexWrap:'wrap', margin:'18px 0'}}>
       <input style={control} type="search" aria-label="Cerca conto" placeholder="Book o intestatario" value={query} onChange={e=>search(e.target.value)}/>
       {(ready ? ['Tutti','0–19','20–24','25–29','30+','Senza data'] : ['Tutti']).map(k =>
@@ -56,7 +57,7 @@ export default function Dashboard({rows, today, historyOK, ready}) {
         <button style={button} disabled={busy||!r.nome||!r.intestatario} onClick={()=>send(r,'app')}>Apri app</button>
       </div>
       {selected===r.id && <div style={{marginTop:16}}>
-        {historyOK && <p>Ultima registrazione manuale Sport o Casinò / slot da verificare: {format(r.candidate)}</p>}
+        {historyOK && <p>Ultima operazione Sport o Casinò / slot nel registro: {format(r.candidate)}</p>}
         {ready && <form onSubmit={e=>{e.preventDefault();send(r,'review',e.currentTarget)}} style={{display:'flex',gap:10,flexWrap:'wrap',margin:'12px 0'}}>
           <label>Data extra bonus confermata (facoltativa) <input style={control} name="date" type="date" max={today}/></label>
           <input style={control} name="note" maxLength={300} placeholder="Nota facoltativa" aria-label="Nota"/>
