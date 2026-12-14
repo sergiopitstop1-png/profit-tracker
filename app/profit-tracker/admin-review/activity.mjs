@@ -14,13 +14,15 @@ export function band(days) {
 }
 
 export function summarize(books, history, reviews, today) {
-  const rows = new Map(books.map(b => [String(b.id), {...b, log: [], last: null, candidate: null}]))
+  const rows = new Map(books.filter(b =>
+    !['PROP', 'PUNTI E MONETE'].includes(String(b.nome).trim().replace(/\s+/g,' ').toUpperCase())
+  ).map(b => [String(b.id), {...b, log: [], last: null, candidate: null}]))
   for (const {rec, data} of history) {
     const row = rows.get(String(rec?.bookId))
     const date = String(data || rec?.data || '').slice(0,10)
     if (!row || age(date, today) === null || rec.manualeProf !== true ||
         !['Sport', 'Casinò / slot'].includes(rec.tipoOp)) continue
-    if (!row.candidate || date > row.candidate) row.candidate = date
+    if (!row.candidate || date > row.candidate) row.last = row.candidate = date
   }
   for (const entry of reviews) {
     const row = rows.get(String(entry.book_id))
