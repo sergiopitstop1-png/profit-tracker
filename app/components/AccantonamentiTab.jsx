@@ -135,6 +135,10 @@ export default function AccantonamentiTab({
   antonelloDaPagare,
   antonelloTrimestrePagato,
 
+  accantonamentoRateizzazione,
+  rateizzazioneMese,
+  rateizzazioneDaPagare,
+
   accantonamentiTotale,
 }) {
   const fmt = formatCurrency || formatCurrencyFallback
@@ -144,7 +148,7 @@ export default function AccantonamentiTab({
       <div style={{ marginBottom: 18 }}>
         <h1 style={{ color: '#f8fafc', fontSize: 22, fontWeight: 900, marginBottom: 4 }}>Accantonamenti</h1>
         <p style={{ color: '#94a3b8', fontSize: 13 }}>
-          Royalty, rinnovo club, Massimiliano Università, Paolo, Michela, servizi software e risparmi di Samu e Massi — {fmt(accantonamentiTotale)} accantonati/da accantonare in totale.
+          Royalty, rinnovo club, Massimiliano Università, Paolo, Michela, servizi software, rateizzazione e risparmi di Samu e Massi — {fmt(accantonamentiTotale)} accantonati/da accantonare in totale.
         </p>
       </div>
 
@@ -361,6 +365,23 @@ export default function AccantonamentiTab({
             />
             <span>€/trimestre</span>
           </div>
+        </div>
+
+        {/* RATEIZZAZIONE */}
+        <div style={panel}>
+          <div style={panelHeader}>
+            <div>
+              <h2 style={panelTitle}>Rateizzazione</h2>
+              <p style={panelSubtitle}>84 rate · scadenza giorno 15 · da gennaio 2027</p>
+            </div>
+          </div>
+          <BigValue>{fmt(accantonamentoRateizzazione)}</BigValue>
+          <SubNote>
+            {rateizzazioneMese
+              ? <>questo mese: {rateizzazioneMese.label} · {fmt(rateizzazioneMese.amount)}</>
+              : 'Parte a gennaio: il 15/1 il 2° acconto della rata 1 (500 €), il 15/2 saldo rata 1 + rata 2 (605,32 €).'}
+          </SubNote>
+          <AvvisiRate label="Rateizzazione" rate={rateizzazioneDaPagare} onPagato={toggleAccantonamentoPagato} />
         </div>
 
         {/* RISPARMI SAMU E MASSI — in fondo, occupa tutta la larghezza */}

@@ -70,7 +70,7 @@ let REGOLE_MANT = {}
 const regolaMant = (book) => regolaMantPer(REGOLE_MANT, book)
 const RE_CASINO_MIRATE = /(slot|casin[oò]|live|roulette|blackjack|baccarat|numeri|spin|vxt)/i
 import DashboardTab from './DashboardTab'
-import { MICHELA_SETTIMANALE, MICHELA_PAGATO_KEYS, lunediDelMese, rateMichelaDelMese, SERVIZI_TUTTI, FIGLIO_G13, FIGLIO_SCHEDULE, pianoFiglio, inizioRata, pianoRata as pianoRataDa } from '../../lib/pianiRate'
+import { MICHELA_SETTIMANALE, MICHELA_PAGATO_KEYS, lunediDelMese, rateMichelaDelMese, SERVIZI_TUTTI, FIGLIO_G13, FIGLIO_SCHEDULE, pianoFiglio, inizioRata, pianoRata as pianoRataDa, pianoRateizzazione, RATEIZZAZIONE_KEY, RATEIZZAZIONE_DAL } from '../../lib/pianiRate'
 import { calcolaPeriodi, totaliAnno, aperturaAnno, riferimentoCorrente, oggiRoma, inizioAnnoIso } from '../../lib/contiAnno'   // 28/11/2026: ogni anno riparte da zero
 import { rateAperte, rateInArrivo, arretrati, daPagareTotale, prossimaDaPagare, pagataPer, oggiLocale } from '../../lib/rateAccantonamenti'   // 28/11/2026: rate non pagate che restano in evidenza
 import { vociProfiliamo, vociPagamenti, rinvioValido, domaniIso, dataIt as dataItLista } from '../../lib/oggiDaFare'   // 14/10/2026: Profiliamo per cliente e pagamenti servizi nella lista Oggi da fare
@@ -7794,6 +7794,11 @@ const pianoAntonello = pianoRata('antonello_pagato_trimestre')
 const antonelloDaPagare = rateAperte(pianoAntonello, dashboardSettings, oggiLocale(), inizioRata('antonello_pagato_trimestre'))
 accantonamentoAntonello += arretrati(pianoAntonello, dashboardSettings, oggiLocale(), inizioRata('antonello_pagato_trimestre'))
 
+// 22/12/2026: rateizzazione, scadenza il 15 da gennaio 2027. Accantonato = rata del mese non pagata + arretrati.
+const rateizzazioneMese = pianoRateizzazione(oggiLocale().slice(0, 7))[0] || null
+const accantonamentoRateizzazione = daPagareTotale(pianoRateizzazione, dashboardSettings, oggiLocale(), RATEIZZAZIONE_DAL)
+const rateizzazioneDaPagare = rateAperte(pianoRateizzazione, dashboardSettings, oggiLocale(), RATEIZZAZIONE_DAL)
+
 // 29/10/2026 (Sergio): l'obiettivo mensile del banner "SPESE COPERTE" = media delle spese programmate (Contabilità)
 // + le spese MENSILI di accantonamento: royalty, club (rinnovo/12), Massimiliano, Paolo (solo se attivo), Michela, servizi software, Antonello (trimestrale/3, solo nel periodo del contratto).
 const accantonamentiMensiliObiettivo =
@@ -7803,10 +7808,11 @@ const accantonamentiMensiliObiettivo =
   (PAOLO_ATTIVO ? Number(totaleMensilePaolo || 0) : 0) +
   Number(totaleMensileMichela || 0) +
   Number(totaleMensileServizi || 0) +
+  Number(rateizzazioneMese?.amount || 0) +
   ((new Date() >= ANTONELLO_INIZIO && new Date() <= ANTONELLO_FINE) ? ANTONELLO_IMPORTO / 3 : 0)
 const obiettivoMensileSpese = mediaMensileResidua + accantonamentiMensiliObiettivo
 
-const accantonamentiAvvisiCount = rateFiglioDaPagare.length + ratePaoloDaPagare.length + rateMichelaDaPagare.length + rateServiziDaPagare.length + antonelloDaPagare.length +
+const accantonamentiAvvisiCount = rateFiglioDaPagare.length + ratePaoloDaPagare.length + rateMichelaDaPagare.length + rateServiziDaPagare.length + antonelloDaPagare.length + rateizzazioneDaPagare.length +
   royaltyCalc.avvisi.filter(a => a.giorniRitardo >= 0).length
 
 // 13/11/2026 (Sergio): gli accantonamenti in scadenza (rate non ancora segnate "Pagato") compaiono anche nel riquadro rosso
@@ -7827,6 +7833,7 @@ const accantonamentiScadenze = (() => {
   if (PAOLO_ATTIVO) aggiungi('Paolo', PAOLO_SCHEDULE)
   aggiungi('Michela', rateMichelaDelMese)
   aggiungi('Servizio', SERVIZI_TUTTI)
+  aggiungi('Rateizzazione', pianoRateizzazione, RATEIZZAZIONE_DAL)
   // Antonello: preavviso solo dal giorno della rata, come prima
   antonelloDaPagare.forEach(r => out.push({ id: r.id, key: r.key, chi: 'Antonello', importo: r.amount, etichetta: r.label, diff: Math.round((new Date(r.scadenza + 'T12:00:00') - new Date(oggiIso + 'T12:00:00')) / 86400000), pagabile: r.pagabile }))
   return out.sort((a, b) => a.diff - b.diff)
@@ -7845,7 +7852,8 @@ const accantonamentiDaPagareTotale =
   residuoPaolo +
   residuoMensileMichela +
   accantonamentoServizi +
-  accantonamentoAntonello
+  accantonamentoAntonello +
+  accantonamentoRateizzazione
 
 // I risparmi di Samu e Massi sono già dentro accantonamentiDaPagareTotale
 const cassaDisponibile =
@@ -8820,6 +8828,9 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
             antonelloImporto={ANTONELLO_IMPORTO}
             antonelloDaPagare={antonelloDaPagare}
             antonelloTrimestrePagato={antonelloTrimestrePagato}
+            accantonamentoRateizzazione={accantonamentoRateizzazione}
+            rateizzazioneMese={rateizzazioneMese}
+            rateizzazioneDaPagare={rateizzazioneDaPagare}
             accantonamentiTotale={accantonamentiDaPagareTotale}
           />
         )}
