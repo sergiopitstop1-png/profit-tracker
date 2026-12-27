@@ -20,6 +20,8 @@ import RecuperiHunterbetPanel from './RecuperiHunterbet'
 import AvvisoHunterbet from './AvvisoHunterbet'
 import PagellaPronox from './PagellaPronox'
 import SessioneLivePanel from './SessioneLive'
+import Mantenimento10 from './Mantenimento10'
+import { pianoMantenimento } from '../../lib/mantenimento10'
 import ArchivioLucy from './ArchivioLucy'
 import RegoleMantenimento, { regolaMantPer, passiStakeMant } from './RegoleMantenimento'
 import AvvisoManuale from './AvvisoManuale' // 03/10/2026: testo scorrevole che apre il manuale
@@ -64,6 +66,11 @@ const aggiungiGiorniLucy = (d, n) => { const x = new Date(d + 'T00:00:00'); x.se
 let PAUSE_PROF = []
 // 28/09/2026 — conti dentro una PROFILAZIONE MIRATA: la loro profilazione casinò normale è sostituita dal gruppo
 let MIRATE_IDS = new Set()
+// 27/12/2026 (Sergio) — PROFILAZIONE IN STANDBY: la gestisce lui a mano con le mirate. Niente agenda, arretrati o avvisi
+// di profilazione; livelli, cicli e storico restano salvati. Si riattiva dal pannello Mantenimento
+// (riga 'impostazione|profilazione_attiva' in oggi_da_fare_stato: se c'è, la profilazione è attiva).
+let PROF_STANDBY = true
+const CHIAVE_PROF_ATTIVA = 'impostazione|profilazione_attiva'
 // 02/10/2026 — REGOLE DI MANTENIMENTO DINAMICHE: le decide Sergio (tabella regole_mantenimento), generale + per bookmaker.
 // Valori di partenza = le vecchie costanti (60 giorni, dal 45°, 5-30 €, 1 bet, riposo coperture 28 gg).
 let REGOLE_MANT = {}
@@ -338,6 +345,30 @@ const [mostraTuttiPannelli, setMostraTuttiPannelli] = useState(() => { try { ret
 function cambiaMostraTutti() { setMostraTuttiPannelli(v => { const n = !v; try { localStorage.setItem('profittracker_mostra_tutti_pannelli', n ? '1' : '0') } catch {} return n }) }
 const [pronoxDaFare, setPronoxDaFare] = useState(0)
 const [regoleMant, setRegoleMantStato] = useState({})
+const [profStandby, setProfStandbyStato] = useState(true)
+PROF_STANDBY = profStandby
+// movimenti che non stanno in lucy_bet_confermate: slot segnate da "Oggi da fare" e sessioni live
+const [movimentiEsterni, setMovimentiEsterni] = useState(null)
+useEffect(() => {
+  const carica = async () => {
+    try {
+      const da = aggiungiGiorniLucy(new Date().toLocaleDateString('sv-SE'), -400)
+      const [imp, lista, live] = await Promise.all([
+        supabase.from('oggi_da_fare_stato').select('chiave').eq('chiave', CHIAVE_PROF_ATTIVA),
+        supabase.from('oggi_da_fare_stato').select('chiave,giorno').eq('stato', 'fatto').like('chiave', 'conto|%').gte('giorno', da),
+        supabase.from('live_sessioni').select('giorno,partecipanti').gte('giorno', da),
+      ])
+      if (!imp.error) setProfStandbyStato(!(imp.data || []).length)
+      const out = []
+      for (const r of lista.data || []) out.push({ id: String(r.chiave).split('|')[2], data: r.giorno })
+      for (const s of live.data || []) for (const x of s.partecipanti || []) out.push({ id: x?.id, data: s.giorno })
+      setMovimentiEsterni(out)
+    } catch (e) { console.warn('[Mantenimento] movimenti non letti:', e?.message || e); setMovimentiEsterni([]) }
+  }
+  carica()
+  window.addEventListener('focus', carica)
+  return () => window.removeEventListener('focus', carica)
+}, [])
 const setRegoleMant = (r) => { REGOLE_MANT = r || {}; setRegoleMantStato(REGOLE_MANT) }
 useEffect(() => {
   supabase.from('regole_mantenimento').select('*').then(({ data, error }) => {
@@ -635,6 +666,16 @@ useEffect(() => {
 useEffect(() => {
   impostaMovimentiRecupero({ ultimo: (bookId) => ultimoMovimentoBookLucy(bookId) })
 }, [lucyConfermate])
+async function cambiaStandby() {
+  const attiva = profStandby   // se ora è in standby la riattivo
+  if (!window.confirm(attiva ? 'Riattivo la profilazione automatica (agenda e avvisi)?' : 'Metto la profilazione in standby? Livelli, cicli e storico restano salvati.')) return
+  const uid = await lucyUserIdSync()
+  const { error } = attiva
+    ? await supabase.from('oggi_da_fare_stato').upsert({ user_id: uid, chiave: CHIAVE_PROF_ATTIVA, stato: 'fatto', giorno: lucyOggi(), aggiornato: new Date().toISOString() }, { onConflict: 'user_id,chiave' })
+    : await supabase.from('oggi_da_fare_stato').delete().eq('chiave', CHIAVE_PROF_ATTIVA)
+  if (error) { setErrorMessage('Impostazione non salvata: ' + error.message); return }
+  setProfStandbyStato(!attiva)
+}
 async function avviaPausaProf(modo, ripresa) {
   const oggiIso = new Date().toLocaleDateString('sv-SE')
   if (ripresa && ripresa <= oggiIso) { setErrorMessage('La data di ripresa deve essere da domani in poi'); return }
@@ -1116,7 +1157,7 @@ useEffect(() => {
 //    sparire, diventano un avviso 🎯 in plancia che resta finché Sergio non lo segna Fatto.
 const reteLucyRef = React.useRef(false)
 useEffect(() => {
-  if (reteLucyRef.current || lucySync?.stato !== 'ok' || !Array.isArray(avvisiConti) || !books.length) return
+  if (profStandby || reteLucyRef.current || lucySync?.stato !== 'ok' || !Array.isArray(avvisiConti) || !books.length) return
   reteLucyRef.current = true
   ;(async () => {
     try {
@@ -1152,7 +1193,7 @@ useEffect(() => {
       }
     } catch (e) { console.warn('[Lucy] rete di sicurezza bet arretrate:', e?.message || e) }
   })()
-}, [lucySync, avvisiConti, books, lucyConfermate])
+}, [lucySync, avvisiConti, books, lucyConfermate, profStandby])
 
 // 10/10/2026 — AZZERAMENTO: gli avvisi 🎯 "Bet di profilazione non fatta" nati da giorni precedenti si chiudono una volta sola.
 const azzeraAvvisiRef = React.useRef(false)
@@ -2569,6 +2610,7 @@ function getAzioniOggiBase(book) {
   const classe = getClasseBook(book.nome)
 
   if (livello === 'attivo') {
+    if (PROF_STANDBY) return null   // 27/12/2026: profilazione in standby
     if (bookInPausaOggi(book)) return null   // 28/09/2026: la pausa vale per TUTTI i conti in profilazione
     // Nuovo sistema (Profiliamo, luglio 2026): prova prima i protocolli ri-profilati
     const tipoNuovo = getTipoProtocolloAttivo(book.nome)
@@ -2600,31 +2642,7 @@ function getAzioniOggiBase(book) {
     }
   }
 
-  if (livello === 'mantenimento' || livello === 'mantenimento-a' || livello === 'mantenimento-b' || livello === 'mantenimento-c') {
-    // Mantenimento unico: 10€ ogni 60 giorni, distribuito in modo stabile per account.
-    // Gli stati legacy A/B/C vengono trattati come semplice Mantenimento finché non vengono aggiornati.
-    // V32: il conto torna in agenda quando sono passati (60 - 15) = 45 giorni dall'ultimo movimento
-    // registrato (bet confermata in Lucy o ✓ fatto manuale) e ci resta ogni giorno finché non viene
-    // movimentato. Prima bastava saltare il giorno esatto per restare fermi altri 60 giorni.
-    // Senza storico vale la prima scadenza del protocollo: giorno zero + offset stabile del conto.
-    const oggiStr = lucyOggi()
-    const regola = regolaMant(book)   // 02/10/2026: regole dinamiche (generale o del bookmaker)
-    const offset = hashBook(book.id, 6060) % regola.ogni_giorni
-    const dovutoIniziale = aggiungiGiorniLucy(MANT_GIORNO_ZERO, offset)
-    const ultimo = ultimoMantEffettivoLucy(book, regola)   // 10/10/2026: azzeramento dell'arretrato
-    if (bookInPausaOggi(book)) return null   // 27/09/2026: profilazione in pausa
-    const pausaDaUltimo = ultimo ? giorniPausaBook(book, ultimo, oggiStr) : giorniPausaBook(book, dovutoIniziale, oggiStr)
-    const prossima = ultimo ? aggiungiGiorniLucy(ultimo, regola.ogni_giorni - regola.anticipo_giorni + pausaDaUltimo) : aggiungiGiorniLucy(dovutoIniziale, pausaDaUltimo)
-    if (oggiStr < prossima) return null
-    // "scaduto" solo se c'è uno storico che lo prova (≥ 60 giorni dall'ultimo movimento). Senza storico non si
-    // può sapere da quanto il conto è fermo: se la prima scadenza del protocollo è passata è solo "in ritardo".
-    const scaduto = ultimo ? giorniTraLucy(ultimo, oggiStr) - pausaDaUltimo >= regola.ogni_giorni : false
-    const ritardo = !ultimo && oggiStr > dovutoIniziale
-    const badge = scaduto ? '🔴 Mantenimento SCADUTO' : ritardo ? '🟠 Mantenimento in ritardo' : '🟡 Mantenimento'
-    const casino = regola.gioco === 'casino' || (regola.gioco === 'auto' && isSoloCasino(book.nome))
-    if (casino) return { tipo: 'mantenimento', scaduto, ritardo, azioni: [`Sessione Casinò/slot da ${regola.stake_min}-${regola.stake_max}€`], badge }
-    return { tipo: 'mantenimento', scaduto, ritardo, azioni: [`${regola.numero_bet} bet sportiv${regola.numero_bet > 1 ? 'e' : 'a'} da ${regola.stake_min}-${regola.stake_max}€`], badge }
-  }
+  // 27/12/2026: il mantenimento non passa più dall'agenda (niente più bet sport): sono le 10 slot al giorno di Mantenimento10
   return null
 }
 
@@ -3585,7 +3603,7 @@ async function registraProfilazioneManuale({ book, data, tipoOp, importo, descri
   const imp = leggiImportoManuale(importo)
   if (String(importo || '').trim() && !imp.stake) { setErrorMessage('Importo non valido: scrivi un numero (10) o un intervallo (5/15)'); return false }
   // 14/10/2026: l'operazione può contare come mantenimento, profilazione o recupero. Solo la profilazione porta il conto in Profilazione.
-  const cambia = cosa === 'profilazione' && book.profilo_livello !== 'attivo'
+  const cambia = !PROF_STANDBY && cosa === 'profilazione' && book.profilo_livello !== 'attivo'
   const stati = { dormiente: 'Dormiente', mantenimento: 'Mantenimento', attivo: 'Profilazione' }
   if (!senzaConferma && !window.confirm(`${book.nome} – ${book.intestatario || '—'}\n${data.split('-').reverse().join('/')} · ${tipoOp}${imp.stake ? ` · ${imp.testo || imp.stake}€` : ''}${descrizione ? `\n"${descrizione}"` : ''}\n\n${cambia ? `Il conto passa da ${stati[String(book.profilo_livello || '').startsWith('mantenimento') ? 'mantenimento' : book.profilo_livello] || 'non impostato'} a PROFILAZIONE.\n` : ''}${copreGiorno ? 'Le bet di profilazione di quel giorno risultano fatte.' : 'Conta come una movimentazione, le bet del giorno restano da fare.'}\n\nRegistro?`)) return false
   const rec = {
@@ -3607,7 +3625,7 @@ async function registraProfilazioneManualeMulti({ libri, data, tipoOp, importo, 
   if (libri.length === 1) return registraProfilazioneManuale({ book: libri[0], data, tipoOp, importo, descrizione, copreGiorno, cosa, senzaConferma })
   const oggiIso = lucyOggi()
   if (!data || data > oggiIso) { setErrorMessage('La data non può essere nel futuro'); return false }
-  const daCambiare = cosa === 'profilazione' ? libri.filter(b => b.profilo_livello !== 'attivo') : []
+  const daCambiare = !PROF_STANDBY && cosa === 'profilazione' ? libri.filter(b => b.profilo_livello !== 'attivo') : []
   const conVarianti = daCambiare.filter(b => getVariantiProfilazione(b.nome))
   const senzaVarianti = daCambiare.filter(b => !getVariantiProfilazione(b.nome))
   const elenco = libri.slice(0, 25).map(b => `• ${b.nome} – ${b.intestatario || '—'}`).join('\n') + (libri.length > 25 ? `\n… e altri ${libri.length - 25}` : '')
@@ -3725,15 +3743,26 @@ function riepilogoPostCicloLucy() {
 
 // Riepilogo della "rete 60 giorni" sui conti in mantenimento
 function riepilogoMantenimento60Lucy() {
-  const mant=books.filter(b=>b.profilo_livello && String(b.profilo_livello).startsWith('mantenimento') && !bookInRecuperoLimitato(b))
-  let ok=0, daFare=0, scaduti=0, inAttesa=0
-  mant.forEach(b=>{
-    const a=getAzioniOggi(b)
-    if(a) { a.scaduto ? scaduti++ : daFare++ }
-    else if(!ultimoMovimentoBookLucy(b.id)) inAttesa++
-    else ok++
+  const p = pianoMant10()
+  const daFare = p.oggi.filter(v => !v.fattoOggi).length
+  return { totale: p.totale, ok: p.totale - p.fermi, daFare, scaduti: 0, inAttesa: 0 }
+}
+
+// 27/12/2026 — 10 slot al giorno. Entrano tutti i conti, tranne dormienti, chiusi, limitati (li segue il recupero),
+// clienti terminati e, se la profilazione è attiva, quelli in profilazione. I conti delle mirate li gestisce Sergio.
+function pianoMant10() {
+  const movimenti = [
+    ...lucyConfermate.map(x => ({ id: x?.bookId, data: x?.data })),
+    ...(fatteMirate || []).flatMap(f => (f.conti || []).map(id => ({ id, data: f.data }))),
+    ...(movimentiEsterni || []),
+  ]
+  return pianoMantenimento({
+    books, movimenti, oggi: lucyOggi(),
+    mirateIds: new Set((gruppiMirati || []).flatMap(g => (g.conti || []).map(String))),
+    escludi: b => b.profilo_livello === 'dormiente' || /\bchius[oa]\b/i.test(String(b.note || '')) && !/chiuder\w*\s+e\s+riaprir/i.test(String(b.note || ''))
+      || bookInRecuperoLimitato(b) || (!PROF_STANDBY && b.profilo_livello === 'attivo') || clienteTerminato(b.intestatario),
+    senzaSlot: b => /(betfair|exchange|smarkets|matchbook)/i.test(String(b.nome || '')),
   })
-  return { totale:mant.length, ok, daFare, scaduti, inAttesa }
 }
 
 function salvaLucyConfermate(next) {
@@ -4010,9 +4039,12 @@ const recuperoSportLucy = (a) => a.tipo === 'recupero' && a.meta?.azione === 'pe
 // 03/10/2026 — UN AVVISO AL GIORNO (stessa regola del pannello Avvisi): tra quelli da fare se ne propone uno,
 // prima chi ha una scadenza, poi il più vecchio; in più solo se una scadenza non verrebbe rispettata.
 // 03/10/2026: stessa funzione del pannello Avvisi → Dashboard e pannello mostrano sempre lo stesso avviso
-const lucyCollocaConto = (b) => !/^(sisal|snai|pokerstars)$/.test(String(b?.nome || '').toLowerCase().replace(/[^a-z0-9]/g, '')) && !lucyMaiSport(b)
+// 27/12/2026 (Sergio): Lucy non fa più incroci, i recuperi sport li gestisce lui → restano tutti in plancia
+const lucyCollocaConto = () => false
+// in standby non si mostrano gli avvisi 🎯 delle bet di profilazione non fatte (restano salvati)
+const avvisiVisibili = () => PROF_STANDBY ? (avvisiConti || []).filter(a => !(a.tipo === 'lucy' && a.meta?.origine === 'lucy')) : (avvisiConti || [])
 function pianoAvvisiOggi() {
-  return pianoDelGiorno({ avvisi: avvisiConti || [], books, lucyColloca: lucyCollocaConto, oggi: lucyOggi() })
+  return pianoDelGiorno({ avvisi: avvisiVisibili(), books, lucyColloca: lucyCollocaConto, oggi: lucyOggi() })
 }
 function avvisiDaFareOggi() {
   return pianoAvvisiOggi().oggi
@@ -4062,6 +4094,7 @@ async function preparaOggiDaFare() { return }
 const proposteSalvateProva = useRef(null)
 const eBookLucy = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && v.id != null && typeof v.nome === 'string' && ('saldo' in v || 'intestatario' in v)
 function ripristinaProposteSalvate() {
+  if (PROF_STANDBY) return Promise.resolve(false)
   if (proposteSalvateProva.current === 'fatto') return Promise.resolve(false)
   if (!proposteSalvateProva.current) {
     proposteSalvateProva.current = (async () => {
@@ -4137,6 +4170,7 @@ function vociMirateOggi() {
 }
 // 28/10/2026 · cosa dice Profiliamo di fare oggi, una voce per cliente in profilazione
 function vociProfiliamoOggi(oggi) {
+  if (PROF_STANDBY) return []
   try {
     const contiProf = books
       .filter(b => b.profilo_livello === 'attivo')
@@ -4237,6 +4271,11 @@ function fotografiaOggiDaFare() {
     voci.push({ key: `conto|${oggi}|${b.id}`, sezione: 'conti', titolo: `${b.nome} · ${b.intestatario || '—'}`, dettaglio: azioni.join(' · '), tag: ag.tipo })
   })
 
+  // 27/12/2026: le 10 slot di mantenimento (il "Fatto" della lista vale come movimento, tag 'slot')
+  pianoMant10().oggi.forEach(v => {
+    voci.push({ key: `conto|${oggi}|${v.book.id}`, sezione: 'conti', titolo: `${v.book.nome} · ${v.book.intestatario || '—'}`, dettaglio: `Slot da ${stakeMantenimentoProtocolloLucy(v.book)} € (mantenimento)`, tag: 'slot', fatta: v.fattoOggi })
+  })
+
   // avvisi e chat del giorno
   chatDaSentireOggi().forEach(c => {
     voci.push({ key: `avviso|${c.id}`, sezione: 'avvisi', titolo: `${c.etichetta} ${c.titolo}`, dettaglio: [c.chi, c.testoData || (c.ritardo > 0 ? `in ritardo di ${c.ritardo} giorn${c.ritardo === 1 ? 'o' : 'i'}` : '')].filter(Boolean).join(' · '), tag: c.etichetta.includes('CHAT') ? 'chat' : c.etichetta.includes('SCADENZA') ? 'scadenza' : 'avviso' })
@@ -4267,7 +4306,7 @@ useEffect(() => {
   try {
     localStorage.setItem('profittracker_oggi_da_fare', JSON.stringify({ giorno: lucyOggi(), aggiornato: new Date().toISOString(), ...fotografiaOggiDaFare() }))
   } catch { /* spazio pieno o storage bloccato: la pagina mostrerà l'avviso "fotografia mancante" */ }
-}, [books, lucySportProposte, lucySportLoading, lucySportError, lucyLiveProposte, lucyConfermate, lucyDecisioni, avvisiConti, gruppiMirati, fatteMirate, recuperiConti, profiliamoVoci, dashboardSettings])
+}, [books, lucySportProposte, lucySportLoading, lucySportError, lucyLiveProposte, lucyConfermate, lucyDecisioni, avvisiConti, gruppiMirati, fatteMirate, recuperiConti, profiliamoVoci, dashboardSettings, movimentiEsterni, profStandby])
 
 // la pagina "Oggi da fare" può chiedere di preparare le bet (pulsante "⚽ Prepara bet") anche se il Profit Tracker è aperto in un'altra scheda
 const preparaOggiRef = useRef(null)
@@ -8502,7 +8541,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
         })()}
         <PulsanteRegistra onClick={() => setRapidoAperto(true)} />
         {rapidoAperto && <RegistraRapido books={books}
-          cosaAuto={b => b.profilo_livello === 'attivo' ? 'profilazione' : bookInRecuperoLimitato(b) ? 'recupero' : String(b.profilo_livello || '').startsWith('mantenimento') ? 'mantenimento' : 'profilazione'}
+          cosaAuto={b => bookInRecuperoLimitato(b) && b.profilo_livello !== 'attivo' ? 'recupero' : PROF_STANDBY ? 'mantenimento' : b.profilo_livello === 'attivo' ? 'profilazione' : String(b.profilo_livello || '').startsWith('mantenimento') ? 'mantenimento' : 'profilazione'}
           onSalva={({ libri, tipoOp, importo, descrizione, cosa }) => registraProfilazioneManualeMulti({ libri, data: lucyOggi(), tipoOp, importo, descrizione, copreGiorno: true, cosa, senzaConferma: true })}
           solo={rapidoSolo}
           onClose={() => { setRapidoAperto(false); if (rapidoSolo) setTimeout(() => { try { window.close() } catch {} }, 3000) }}
@@ -8521,7 +8560,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
           const q = regForm.cerca.trim().toLowerCase()
           const parole = q.split(/\s+/).filter(Boolean)   // 14/10/2026: tutte le parole devono comparire (nell'ordine che vuoi), fino a 80 conti con scorrimento
           const trovati = q.length < 2 ? [] : books.filter(b => { const t = `${b.nome} ${b.intestatario || ''}`.toLowerCase(); return parole.every(w => t.includes(w)) }).sort((a, b) => String(a.intestatario || '').localeCompare(String(b.intestatario || ''), 'it', { sensitivity: 'base' }) || String(a.nome || '').localeCompare(String(b.nome || ''), 'it', { sensitivity: 'base' })).slice(0, 80)   // 23/10/2026: elenco in ordine alfabetico dal nome dell'intestatario, poi per book
-          const cosaAuto = scelto => !scelto ? 'profilazione' : scelto.profilo_livello === 'attivo' ? 'profilazione' : bookInRecuperoLimitato(scelto) ? 'recupero' : String(scelto.profilo_livello || '').startsWith('mantenimento') ? 'mantenimento' : 'profilazione'
+          const cosaAuto = scelto => PROF_STANDBY ? (scelto && bookInRecuperoLimitato(scelto) && scelto.profilo_livello !== 'attivo' ? 'recupero' : 'mantenimento') : !scelto ? 'profilazione' : scelto.profilo_livello === 'attivo' ? 'profilazione' : bookInRecuperoLimitato(scelto) ? 'recupero' : String(scelto.profilo_livello || '').startsWith('mantenimento') ? 'mantenimento' : 'profilazione'
           const scelti = (regForm.bookIds || []).map(id => books.find(b => String(b.id) === String(id))).filter(Boolean)   // 16/10/2026: più conti insieme
           const staScelto = b => scelti.some(x => String(x.id) === String(b.id))
           const cambiaScelta = b => setRegForm({ ...regForm, bookIds: staScelto(b) ? scelti.filter(x => String(x.id) !== String(b.id)).map(x => x.id) : [...scelti.map(x => x.id), b.id] })
@@ -9061,11 +9100,24 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
             </button>
           </div>)
       })()}
+      <Mantenimento10
+        piano={pianoMant10()}
+        pronto={lucySync?.stato === 'ok' && movimentiEsterni !== null}
+        errore={lucySync?.stato === 'errore' ? lucySync.msg : ''}
+        registrazione={b => lucyConfermate.find(x => String(x?.bookId) === String(b.id) && x.data === lucyOggi() && x.partita === 'Slot di mantenimento')}
+        onAnnulla={annullaRegistrazioneManuale}
+        importo={b => stakeMantenimentoProtocolloLucy(b)}
+        onFatta={b => registraProfilazioneManuale({ book: b, data: lucyOggi(), tipoOp: 'Slot', importo: String(stakeMantenimentoProtocolloLucy(b)), descrizione: 'Slot di mantenimento', copreGiorno: false, cosa: 'mantenimento', senzaConferma: true })}
+        standby={profStandby}
+        onStandby={cambiaStandby}
+        sitoBook={sitoBook}
+        onApri={b => apriSuTelefoni(b.nome, sitoBook(b), [b.intestatario])}
+      />
       {conSezione({ nascosta: true, id: 'avvisi', titolo: '⚠️ Avvisi · chat · giocate a mano', badge: contaOggiProfilazione().avvisiTesto, colore: '#fbbf24', aperta: true }, (
         <AvvisiContiPanel
           books={books}
           setBooks={setBooks}
-          avvisi={avvisiConti}
+          avvisi={avvisiVisibili()}
           setAvvisi={setAvvisiConti}
           lucyColloca={lucyCollocaConto}
           recuperi={recuperiConti}
@@ -9075,7 +9127,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
           onError={setErrorMessage}
         />
       ))}
-      {conSezione({ nascosta: true, id: 'profiliamo-oggi', titolo: '📣 Profiliamo oggi · cosa dice e per quali clienti', colore: '#a78bfa', aperta: true }, (
+      {!profStandby && conSezione({ nascosta: true, id: 'profiliamo-oggi', titolo: '📣 Profiliamo oggi · cosa dice e per quali clienti', colore: '#a78bfa', aperta: true }, (
         <ProfiliamoOggi books={books} agendaOggi={agendaOggi} voci={profiliamoVoci} />
       ))}
       {conSezione({ nascosta: true, id: 'agenda', titolo: '📋 Agenda di oggi · mantenimento e profilazione', badge: agendaOggi.length ? `${agendaOggi.length} conti` : '', colore: '#60a5fa', aperta: true }, (
@@ -9220,6 +9272,13 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
           fatte={fatteMirate}
           setFatte={setFatteMirate}
           giorniPausa={giorniPausaTotale}
+          standby={profStandby}
+          onUscita={async ids => {
+            // 27/12/2026: chi esce da una mirata torna in mantenimento (i dormienti restano tali)
+            const uscenti = books.filter(b => ids.includes(String(b.id)) && b.profilo_livello !== 'dormiente' && b.profilo_livello !== 'mantenimento')
+            for (const b of uscenti) await updateProfiloLivello(b.id, 'mantenimento')
+            if (uscenti.length) setMessage(`🟡 ${uscenti.length} ${uscenti.length === 1 ? 'conto torna' : 'conti tornano'} in mantenimento`)
+          }}
           onProfilazione={id => updateProfiloLivello(Number(id), 'attivo')}
           onProfilazioneTutti={async ids => {
             // in blocco: per i book con più profilazioni tengo quella già scelta, altrimenti la prima (niente finestra per ogni conto)

@@ -197,7 +197,7 @@ export function posizioneGruppo(g, sessioni, fatte, datiConto) {
   }
 }
 
-export default function ProfilazioniMiratePanel({ books, terminato, gruppi, setGruppi, fatte, setFatte, giorniPausa, onProfilazione, onProfilazioneTutti, onApri, onVersa, sitoBook, onMessage, onError }) {
+export default function ProfilazioniMiratePanel({ books, terminato, gruppi, setGruppi, fatte, setFatte, giorniPausa, onProfilazione, onProfilazioneTutti, standby, onUscita, onApri, onVersa, sitoBook, onMessage, onError }) {
   const [aperto, setAperto] = useState(true)
   const [chiuse, setChiuse] = useState({})          // 15/10/2026: sezioni ripiegate { 'sport': true }
   const [edit, setEdit] = useState(null)          // { id?, nome, ogni_giorni, conti: [book_id], cerca }
@@ -288,6 +288,12 @@ export default function ProfilazioniMiratePanel({ books, terminato, gruppi, setG
     .sort((a, b) => a.prossima.localeCompare(b.prossima))
   const daFare = righe.filter(r => r.prossima <= oggi).length
 
+  // 27/12/2026: i conti tolti da un gruppo (e non presenti in altri) tornano in mantenimento
+  function avvisaUscita(gruppoId, prima, dopo) {
+    const restano = new Set([...(dopo || []), ...(gruppi || []).filter(x => x.id !== gruppoId).flatMap(x => x.conti || [])].map(String))
+    const usciti = (prima || []).map(String).filter(id => !restano.has(id))
+    if (usciti.length && onUscita) onUscita(usciti)
+  }
   async function salva() {
     const e = edit
     if (!e.nome.trim()) { onError('Dai un nome al gruppo'); return }
@@ -301,7 +307,9 @@ export default function ProfilazioniMiratePanel({ books, terminato, gruppi, setG
       : supabase.from('profilazioni_mirate').insert([riga]).select().single()
     const { data, error } = await q
     if (error) { onError('Gruppo non salvato: lancia profilazioni_mirate.sql (' + error.message + ')'); return }
+    const prima = e.id ? ((gruppi || []).find(x => x.id === e.id)?.conti || []) : []
     setGruppi(prev => e.id ? prev.map(x => x.id === data.id ? data : x) : [...prev, data])
+    avvisaUscita(e.id, prima, riga.conti)
     setEdit(null)
     onMessage(`🎯 ${data.nome}: ${data.conti.length} conti, ogni ${data.ogni_giorni} giorni`)
   }
@@ -345,10 +353,11 @@ export default function ProfilazioniMiratePanel({ books, terminato, gruppi, setG
   }
 
   async function elimina(g) {
-    if (!window.confirm(`Elimino il gruppo "${g.nome}"?\nLo storico delle operazioni fatte resta salvato.${tipoMirata(g) === 'casino live' ? ' I suoi conti tornano alla profilazione casinò normale.' : ''}`)) return
+    if (!window.confirm(`Elimino il gruppo "${g.nome}"?\nLo storico delle operazioni fatte resta salvato.${tipoMirata(g) === 'casino live' ? ' I suoi conti tornano in mantenimento.' : ''}`)) return
     const { error } = await supabase.from('profilazioni_mirate').delete().eq('id', g.id)
     if (error) { onError(error.message); return }
     setGruppi(prev => prev.filter(x => x.id !== g.id))
+    avvisaUscita(g.id, g.conti || [], [])
   }
   // 02/10/2026 — 📅 la prossima la decide Sergio (vuoto = automatica, ogni N giorni); dal 14/10 si sceglie sul calendario
   // 05/10/2026 — 📝 note del gruppo: restano finché non le cancelli tu
@@ -413,7 +422,7 @@ export default function ProfilazioniMiratePanel({ books, terminato, gruppi, setG
     await scegliProssima({ ...g, prossima_manuale: null }, addGiorni(oggi, g.ogni_giorni)) // decidi tu la prossima data
     // i conti del gruppo non ancora in profilazione: chiedo se metterli dentro (così entrano anche nel giro sport)
     const fuori = g.conti.map(bookDi).filter(b => b && b.profilo_livello !== 'attivo')
-    if (fuori.length && onProfilazioneTutti && window.confirm(`${fuori.length} conti del gruppo non sono in profilazione:\n${fuori.map(b => `${b.nome} – ${b.intestatario || '—'}`).join('\n')}\n\nLi metto in profilazione?`)) await onProfilazioneTutti(fuori.map(b => b.id))
+    if (!standby && fuori.length && onProfilazioneTutti && window.confirm(`${fuori.length} conti del gruppo non sono in profilazione:\n${fuori.map(b => `${b.nome} – ${b.intestatario || '—'}`).join('\n')}\n\nLi metto in profilazione?`)) await onProfilazioneTutti(fuori.map(b => b.id))
     if (!daSessione) await avvisoPausa(g, [...(fatte || []), data])   // 23/10/2026: sport e slot arrivano alla soglia con le operazioni registrate qui (le sessioni live avvisano al salvataggio)
   }
   async function annullaFatta(f) {
@@ -707,7 +716,7 @@ export default function ProfilazioniMiratePanel({ books, terminato, gruppi, setG
                     onSalvata={async (opz) => { if (!opz?.rigioca) setNumeri(null); if (!(fatte || []).some(f => String(f.gruppo_id) === String(g.id) && f.data === oggi)) await fatta(g, true); await avvisoPausa(g) }} />
                 </div>
               )}
-              {nonProf.length > 0 && (
+              {!standby && nonProf.length > 0 && (
                 <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   ⚠️ non in profilazione: {onProfilazioneTutti && nonProf.length > 1 && <button style={{ ...btn('#22c55e'), padding: '2px 8px', fontSize: 11, fontWeight: 900 }} onClick={() => { if (window.confirm(`Metto in profilazione tutti i ${nonProf.length} conti?`)) onProfilazioneTutti(nonProf.map(b => b.id)) }}>🟢 Tutti ({nonProf.length})</button>}{nonProf.map(b => <button key={b.id} style={{ ...btn('#22c55e'), padding: '2px 6px', fontSize: 11 }} onClick={() => onProfilazione(b.id)}>🟢 {b.nome} · {b.intestatario}</button>)}
                 </div>
