@@ -7,10 +7,11 @@ const btn = (c) => ({ padding: '5px 10px', borderRadius: 8, border: `1px solid $
 const quando = (v) => v.ultimo ? `ultimo ${v.ultimo.split('-').reverse().join('/')} (${v.fermoDa} gg)` : 'mai registrato'
 const nome = (b) => `${b.nome} · ${b.intestatario || '—'}`
 
-export default function Mantenimento10({ piano, pronto, errore, registrazione, onAnnulla, importo, onFatta, standby, onStandby, sitoBook, onApri }) {
+export default function Mantenimento10({ piano, pronto, errore, registrazione, onAnnulla, importo, onFatta, standby, onStandby, sitoBook, onApri, onApriTutti }) {
   const [elenco, setElenco] = useState('')
   const [occupato, setOccupato] = useState(false)
   const fatte = piano.oggi.filter(v => v.fattoOggi).length
+  const daAprire = piano.oggi.filter(v => !v.fattoOggi && sitoBook(v.book)).map(v => v.book)
   const riga = (v) => (
     <div key={v.book.id} style={{ fontSize: 12, color: '#cbd5e1', padding: '2px 0' }}>{nome(v.book)} <span style={{ color: '#64748b' }}>— {quando(v)}</span></div>
   )
@@ -24,6 +25,7 @@ export default function Mantenimento10({ piano, pronto, errore, registrazione, o
     <div style={{ background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.4)', borderRadius: 16, padding: '14px 16px', marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <div style={{ fontSize: 14, fontWeight: 900, color: '#fbbf24' }}>🎰 Mantenimento di oggi · {fatte}/{piano.oggi.length} fatte</div>
+        {pronto && onApriTutti && daAprire.length > 0 && <button style={{ ...btn('#38bdf8'), marginLeft: 'auto' }} onClick={() => onApriTutti(daAprire)}>📱 Apri tutti ({daAprire.length})</button>}
         <button style={btn(standby ? '#94a3b8' : '#22c55e')} onClick={onStandby}>{standby ? '⏸ Profilazione in standby · Riattiva' : '🟢 Profilazione attiva · Metti in standby'}</button>
       </div>
       <div style={{ fontSize: 12, color: '#94a3b8', margin: '4px 0 8px' }}>

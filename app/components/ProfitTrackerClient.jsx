@@ -9193,6 +9193,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
         onStandby={cambiaStandby}
         sitoBook={sitoBook}
         onApri={b => apriSuTelefoni(b.nome, sitoBook(b), [b.intestatario])}
+        onApriTutti={conti => apriContiSuTelefoni(conti, 'le slot di oggi')}
       />
       {conSezione({ nascosta: true, id: 'avvisi', titolo: '⚠️ Avvisi · chat · giocate a mano', badge: contaOggiProfilazione().avvisiTesto, colore: '#fbbf24', aperta: true }, (
         <AvvisiContiPanel
