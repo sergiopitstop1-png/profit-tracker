@@ -128,6 +128,8 @@ export default function AccantonamentiTab({
   totaleMensileServizi,
   serviziSchedule = [],
   rateServiziDaPagare,
+  serviziSospesi = [],
+  onSospendiServizio,
 
   accantonamentoAntonello,
   meseCicloAntonello,
@@ -303,15 +305,19 @@ export default function AccantonamentiTab({
           <div style={panelHeader}>
             <div>
               <h2 style={panelTitle}>Servizi software</h2>
-              <p style={panelSubtitle}>{serviziSchedule.some(s => s.amount !== 22) ? `22 € al mese ciascuno (${serviziSchedule.filter(s => s.amount !== 22).map(s => `${s.nome} ${fmt(s.amount)}`).join(', ')})` : '22 € al mese ciascuno'} · scadenze automatiche</p>
+              <p style={panelSubtitle}>{serviziSchedule.some(s => s.amount !== 22) ? `22 € al mese ciascuno (${serviziSchedule.filter(s => s.amount !== 22).map(s => `${s.nome} ${fmt(s.amount)}`).join(', ')})` : '22 € al mese ciascuno'} · scadenze automatiche · spunta = sospeso</p>
             </div>
           </div>
           <BigValue>{fmt(accantonamentoServizi)}</BigValue>
           <SubNote>ancora accantonati questo mese (su {fmt(totaleMensileServizi)})</SubNote>
           <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 5 }}>
             {serviziSchedule.map(s => (
-              <div key={s.key} style={{ fontSize: 12, color: '#94a3b8', display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                <span>{s.nome}{s.nota ? <span style={{ color: '#64748b' }}> · {s.nota}</span> : null}</span><span>{fmt(s.amount)} · g. {s.day}</span>
+              <div key={s.key} style={{ fontSize: 12, color: '#94a3b8', display: 'flex', justifyContent: 'space-between', gap: 12, opacity: serviziSospesi.includes(s.key) ? 0.5 : 1 }}>
+                <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start', cursor: 'pointer' }} title="Spunta per sospendere il servizio">
+                  <input type="checkbox" checked={serviziSospesi.includes(s.key)} onChange={() => onSospendiServizio(s)} />
+                  <span>{s.nome}{s.nota ? <span style={{ color: '#64748b' }}> · {s.nota}</span> : null}</span>
+                </label>
+                <span style={{ whiteSpace: 'nowrap' }}>{serviziSospesi.includes(s.key) ? '⏸ sospeso' : `${fmt(s.amount)} · g. ${s.day}`}</span>
               </div>
             ))}
           </div>

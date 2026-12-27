@@ -77,7 +77,7 @@ let REGOLE_MANT = {}
 const regolaMant = (book) => regolaMantPer(REGOLE_MANT, book)
 const RE_CASINO_MIRATE = /(slot|casin[oò]|live|roulette|blackjack|baccarat|numeri|spin|vxt)/i
 import DashboardTab from './DashboardTab'
-import { MICHELA_SETTIMANALE, MICHELA_PAGATO_KEYS, lunediDelMese, rateMichelaDelMese, SERVIZI_TUTTI, FIGLIO_G13, FIGLIO_SCHEDULE, pianoFiglio, inizioRata, pianoRata as pianoRataDa, pianoRateizzazione, RATEIZZAZIONE_KEY, RATEIZZAZIONE_DAL } from '../../lib/pianiRate'
+import { MICHELA_SETTIMANALE, MICHELA_PAGATO_KEYS, lunediDelMese, rateMichelaDelMese, SERVIZI_TUTTI, pianoServizi, impostaSospensioni, servizioSospeso, FIGLIO_G13, FIGLIO_SCHEDULE, pianoFiglio, inizioRata, pianoRata as pianoRataDa, pianoRateizzazione, RATEIZZAZIONE_KEY, RATEIZZAZIONE_DAL } from '../../lib/pianiRate'
 import { calcolaPeriodi, totaliAnno, aperturaAnno, riferimentoCorrente, oggiRoma, inizioAnnoIso } from '../../lib/contiAnno'   // 28/11/2026: ogni anno riparte da zero
 import { rateAperte, rateInArrivo, arretrati, daPagareTotale, prossimaDaPagare, pagataPer, oggiLocale } from '../../lib/rateAccantonamenti'   // 28/11/2026: rate non pagate che restano in evidenza
 import { vociProfiliamo, vociPagamenti, rinvioValido, domaniIso, dataIt as dataItLista, AZZERAMENTO_LISTA } from '../../lib/oggiDaFare'   // 14/10/2026: Profiliamo per cliente e pagamenti servizi nella lista Oggi da fare
@@ -349,6 +349,17 @@ const [profStandby, setProfStandbyStato] = useState(true)
 PROF_STANDBY = profStandby
 // movimenti che non stanno in lucy_bet_confermate: slot segnate da "Oggi da fare" e sessioni live
 const [movimentiEsterni, setMovimentiEsterni] = useState(null)
+// servizi software sospesi (righe 'impostazione|servizio|<chiave>' in oggi_da_fare_stato)
+const [sospensioni, setSospensioni] = useState({})
+impostaSospensioni(sospensioni)
+useEffect(() => {
+  supabase.from('oggi_da_fare_stato').select('chiave,dettaglio').like('chiave', 'impostazione|servizio|%').then(({ data, error }) => {
+    if (error) { console.warn('[Servizi] sospensioni non lette:', error.message); return }
+    const out = {}
+    for (const r of data || []) { try { out[String(r.chiave).split('|')[2]] = JSON.parse(r.dettaglio || '[]') } catch { /* riga rovinata: si ignora */ } }
+    setSospensioni(out)
+  })
+}, [])
 let mappaRecuperoCache = null
 const mappaRecupero = { get: id => (mappaRecuperoCache ||= mappaMovimenti(movimentiConti(), lucyOggi())).get(id) }
 useEffect(() => {
@@ -4342,7 +4353,7 @@ function fotografiaOggiDaFare() {
 
   // pagamenti dei servizi (ChatGPT, Supabase, Anthropic, Vercel): restano finché non sono segnati "Pagato" nel mese
   try {
-    for (const r of rateAperte(SERVIZI_TUTTI, dashboardSettings || {})) {
+    for (const r of rateAperte(pianoServizi, dashboardSettings || {})) {
       voci.push(...vociPagamenti([{ key: r.key, amount: r.amount, nome: r.periodo < oggiLocale().slice(0, 7) ? `${r.nome} (arretrato ${r.periodo})` : r.nome, day: r.day }], r.periodo))
     }
   } catch { /* accantonamenti non ancora caricati */ }
@@ -4361,7 +4372,7 @@ useEffect(() => {
   try {
     localStorage.setItem('profittracker_oggi_da_fare', JSON.stringify({ giorno: lucyOggi(), aggiornato: new Date().toISOString(), ...fotografiaOggiDaFare() }))
   } catch { /* spazio pieno o storage bloccato: la pagina mostrerà l'avviso "fotografia mancante" */ }
-}, [books, lucySportProposte, lucySportLoading, lucySportError, lucyLiveProposte, lucyConfermate, lucyDecisioni, avvisiConti, gruppiMirati, fatteMirate, recuperiConti, profiliamoVoci, dashboardSettings, movimentiEsterni, profStandby])
+}, [books, lucySportProposte, lucySportLoading, lucySportError, lucyLiveProposte, lucyConfermate, lucyDecisioni, avvisiConti, gruppiMirati, fatteMirate, recuperiConti, profiliamoVoci, dashboardSettings, movimentiEsterni, profStandby, sospensioni])
 
 // la pagina "Oggi da fare" può chiedere di preparare le bet (pulsante "⚽ Prepara bet") anche se il Profit Tracker è aperto in un'altra scheda
 const preparaOggiRef = useRef(null)
@@ -6347,6 +6358,19 @@ function parseEuroInput(value) {
   return Number(raw)
 }
 
+async function cambiaSospensioneServizio(servizio) {
+  const sospeso = servizioSospeso(sospensioni, servizio.key)
+  if (!window.confirm(sospeso ? `Riattivo ${servizio.nome}?` : `Sospendo ${servizio.nome}? Non lo accantono e non te lo ricordo finché non lo riattivi.`)) return
+  const oggiIso = lucyOggi()
+  const storia = sospensioni[servizio.key] || []
+  const nuova = sospeso ? storia.map(i => i.al ? i : { ...i, al: oggiIso }) : [...storia, { dal: oggiIso, al: null }]
+  const uid = await lucyUserIdSync()
+  const { error } = await supabase.from('oggi_da_fare_stato').upsert({ user_id: uid, chiave: `impostazione|servizio|${servizio.key}`, stato: 'fatto', giorno: oggiIso, sezione: 'impostazioni', titolo: servizio.nome, dettaglio: JSON.stringify(nuova), aggiornato: new Date().toISOString() }, { onConflict: 'user_id,chiave' })
+  if (error) { setErrorMessage('Sospensione non salvata: ' + error.message); return }
+  setSospensioni(prev => ({ ...prev, [servizio.key]: nuova }))
+  setMessage(sospeso ? `▶️ ${servizio.nome} riattivato` : `⏸ ${servizio.nome} sospeso`)
+}
+
 async function updateDashboardSetting(field, value) {
   const numericValue = parseEuroInput(value)
 
@@ -7860,9 +7884,9 @@ const rateMichelaDaPagare = rateAperte(rateMichelaDelMese, dashboardSettings)
 // 09/11/2026: aggiunto Sbostats (9,99 € al mese, scade il 9), conta dal mese di dicembre 2026.
 const MESE_ORA_SERVIZI = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`
 const SERVIZI_SCHEDULE = SERVIZI_TUTTI.filter(x => !x.dal || x.dal <= MESE_ORA_SERVIZI)
-const totaleMensileServizi = sommaRate(SERVIZI_SCHEDULE)
-const rateServiziDaPagare = rateAperte(SERVIZI_TUTTI, dashboardSettings)
-const accantonamentoServizi = daPagareTotale(SERVIZI_TUTTI, dashboardSettings)
+const totaleMensileServizi = sommaRate(SERVIZI_SCHEDULE.filter(x => !servizioSospeso(sospensioni, x.key)))
+const rateServiziDaPagare = rateAperte(pianoServizi, dashboardSettings)
+const accantonamentoServizi = daPagareTotale(pianoServizi, dashboardSettings)
 
 // Antonello: 1.050€ ogni 3 mesi (350€/mese equivalente). Settembre 2026 già pagato/in Contabilità,
 // quindi il ciclo sintetico parte da ottobre 2026. Prossime rate reali: dic 2026, mar 2027, giu 2027,
@@ -7926,7 +7950,7 @@ const accantonamentiScadenze = (() => {
   aggiungi('Massimiliano Università', pianoFiglio)
   if (PAOLO_ATTIVO) aggiungi('Paolo', PAOLO_SCHEDULE)
   aggiungi('Michela', rateMichelaDelMese)
-  aggiungi('Servizio', SERVIZI_TUTTI)
+  aggiungi('Servizio', pianoServizi)
   aggiungi('Rateizzazione', pianoRateizzazione, RATEIZZAZIONE_DAL)
   // Antonello: preavviso solo dal giorno della rata, come prima
   antonelloDaPagare.forEach(r => out.push({ id: r.id, key: r.key, chi: 'Antonello', importo: r.amount, etichetta: r.label, diff: Math.round((new Date(r.scadenza + 'T12:00:00') - new Date(oggiIso + 'T12:00:00')) / 86400000), pagabile: r.pagabile }))
@@ -8916,6 +8940,8 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
             accantonamentoServizi={accantonamentoServizi}
             totaleMensileServizi={totaleMensileServizi}
             serviziSchedule={SERVIZI_SCHEDULE}
+            serviziSospesi={SERVIZI_SCHEDULE.filter(x => servizioSospeso(sospensioni, x.key)).map(x => x.key)}
+            onSospendiServizio={cambiaSospensioneServizio}
             rateServiziDaPagare={rateServiziDaPagare}
             accantonamentoAntonello={accantonamentoAntonello}
             meseCicloAntonello={meseCicloAntonello}
