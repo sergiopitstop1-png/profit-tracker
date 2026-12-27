@@ -80,7 +80,7 @@ import DashboardTab from './DashboardTab'
 import { MICHELA_SETTIMANALE, MICHELA_PAGATO_KEYS, lunediDelMese, rateMichelaDelMese, SERVIZI_TUTTI, FIGLIO_G13, FIGLIO_SCHEDULE, pianoFiglio, inizioRata, pianoRata as pianoRataDa, pianoRateizzazione, RATEIZZAZIONE_KEY, RATEIZZAZIONE_DAL } from '../../lib/pianiRate'
 import { calcolaPeriodi, totaliAnno, aperturaAnno, riferimentoCorrente, oggiRoma, inizioAnnoIso } from '../../lib/contiAnno'   // 28/11/2026: ogni anno riparte da zero
 import { rateAperte, rateInArrivo, arretrati, daPagareTotale, prossimaDaPagare, pagataPer, oggiLocale } from '../../lib/rateAccantonamenti'   // 28/11/2026: rate non pagate che restano in evidenza
-import { vociProfiliamo, vociPagamenti, rinvioValido, domaniIso, dataIt as dataItLista } from '../../lib/oggiDaFare'   // 14/10/2026: Profiliamo per cliente e pagamenti servizi nella lista Oggi da fare
+import { vociProfiliamo, vociPagamenti, rinvioValido, domaniIso, dataIt as dataItLista, AZZERAMENTO_LISTA } from '../../lib/oggiDaFare'   // 14/10/2026: Profiliamo per cliente e pagamenti servizi nella lista Oggi da fare
 import AccantonamentiTab from './AccantonamentiTab'
 import SmsTab from './SmsTab'
 import Masaniello from './Masaniello'
@@ -4042,8 +4042,8 @@ const recuperoSportLucy = (a) => a.tipo === 'recupero' && a.meta?.azione === 'pe
 const lucyCollocaConto = () => false
 // in standby non si mostrano gli avvisi 🎯 delle bet di profilazione non fatte (restano salvati)
 const avvisiVisibili = () => PROF_STANDBY ? (avvisiConti || []).filter(a => !(a.tipo === 'lucy' && a.meta?.origine === 'lucy')) : (avvisiConti || [])
-function pianoAvvisiOggi() {
-  return pianoDelGiorno({ avvisi: avvisiVisibili(), books, lucyColloca: lucyCollocaConto, oggi: lucyOggi() })
+function pianoAvvisiOggi(avvisi = avvisiVisibili()) {
+  return pianoDelGiorno({ avvisi, books, lucyColloca: lucyCollocaConto, oggi: lucyOggi() })
 }
 function avvisiDaFareOggi() {
   return pianoAvvisiOggi().oggi
@@ -4051,9 +4051,9 @@ function avvisiDaFareOggi() {
 const eChat = (a) => a.tipo === 'assistenza' || (a.tipo === 'recupero' && a.meta?.azione === 'contatto')
 // chat da sentire: assistenza e contatti del recupero. Restano finché non annoti l'esito (pannello Avvisi)
 // 03/10/2026: nel banner va l'avviso del giorno (uno solo, salvo scadenze urgenti), di qualunque tipo
-function chatDaSentireOggi() {
+function chatDaSentireOggi(avvisi) {
   const oggi = lucyOggi()
-  const piano = pianoAvvisiOggi()
+  const piano = pianoAvvisiOggi(avvisi)
   return piano.oggi.map(a => {
     const b = books.find(x => String(x.id) === String(a.book_id))
     const ritardo = Math.max(0, Math.round((new Date(oggi + 'T00:00:00') - new Date(a.data_prevista + 'T00:00:00')) / 86400000))
@@ -4276,7 +4276,9 @@ function fotografiaOggiDaFare() {
   })
 
   // avvisi e chat del giorno
-  chatDaSentireOggi().forEach(c => {
+  // 27/12/2026: nella lista si riparte da zero, gli arretrati restano solo se hanno una scadenza
+  const { scadenzaDi } = pianoAvvisiOggi()
+  chatDaSentireOggi(avvisiVisibili().filter(a => String(a.data_prevista || '') > AZZERAMENTO_LISTA.slice(0, 10) || scadenzaDi(a))).forEach(c => {
     voci.push({ key: `avviso|${c.id}`, sezione: 'avvisi', titolo: `${c.etichetta} ${c.titolo}`, dettaglio: [c.chi, c.testoData || (c.ritardo > 0 ? `in ritardo di ${c.ritardo} giorn${c.ritardo === 1 ? 'o' : 'i'}` : '')].filter(Boolean).join(' · '), tag: c.etichetta.includes('CHAT') ? 'chat' : c.etichetta.includes('SCADENZA') ? 'scadenza' : 'avviso' })
   })
 

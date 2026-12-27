@@ -44,7 +44,7 @@ function leggiFoto() {
   } catch { return null }
 }
 
-export default function DaFareClient({children, dueCount = 0}) {
+export default function DaFareClient() {
   const [oggi, setOggi] = useState(() => dataIso())
   const [foto, setFoto] = useState(null)
   const [righe, setRighe] = useState([])
@@ -166,7 +166,9 @@ export default function DaFareClient({children, dueCount = 0}) {
   }, [fotoDiOggi, dati, schedaMas, promo, righe, oggi, ora])
 
   const nLista = useMemo(() => lista.sezioni.filter(x => !SEZIONI_NASCOSTE.includes(x.id)).reduce((n, x) => n + x.voci.length, 0), [lista])
-  const daFareOggi = nLista + dueCount
+  // le 10 slot di mantenimento arrivano dalla fotografia del Profit Tracker
+  const slotDaFare = useMemo(() => lista.sezioni.flatMap(x => x.voci).filter(v => v.tag === 'slot'), [lista])
+  const daFareOggi = nLista + slotDaFare.length
 
   // il Profit Tracker (altra scheda) legge questo numero per scriverlo sul tastino "Oggi da fare"
   useEffect(() => {
@@ -348,6 +350,10 @@ export default function DaFareClient({children, dueCount = 0}) {
                 style={{ ...btnBase, background: 'rgba(167,139,250,0.15)', color: '#c4b5fd', borderColor: 'rgba(167,139,250,0.55)', opacity: !puoSalvare || occupato ? 0.5 : 1 }}>½ Parziale</button>}
             </div>
           )}
+          {tipo === 'slot' && (
+            <button type="button" disabled={!puoSalvare || occupato} onClick={() => salva(v, 'fatto')}
+              style={{ ...btnBase, background: '#16a34a', color: 'white', opacity: !puoSalvare || occupato ? 0.5 : 1 }}>✓ Fatto</button>
+          )}
           {tipo === 'fatta' && v.segnataQui && (
             <button type="button" disabled={occupato} onClick={() => togli(v)} title="Rimetti tra le cose da fare" style={{ ...btnBase, background: 'transparent', color: '#cbd5e1', borderColor: 'rgba(148,163,184,0.5)', padding: '5px 10px', fontSize: 12 }}>↩ Annulla</button>
           )}
@@ -380,8 +386,18 @@ export default function DaFareClient({children, dueCount = 0}) {
         <style>{`@keyframes attendiLucy { 0%,100% { opacity: 1 } 50% { opacity: .25 } } .attendi-lucy { animation: attendiLucy 1s ease-in-out infinite }`}</style>
         <h1 style={{ fontSize: 26, fontWeight: 900, margin: '8px 0 2px' }}>📋 Oggi da fare</h1>
         <div style={{ color: '#94a3b8', fontSize: 14, textTransform: 'capitalize', marginBottom: 12 }}>{dataLunga(oggi)}</div>
-        {children}
-        <h2 style={{fontWeight:800}}>Altre attività</h2>
+        <div style={card}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(30,41,59,0.9)', borderLeft: '4px solid #fbbf24' }}>
+            <span style={{ fontWeight: 900, fontSize: 15 }}>🎰 Mantenimento di oggi</span>
+            <span style={{ marginLeft: 'auto', color: '#fbbf24', fontWeight: 900, fontSize: 13 }}>{slotDaFare.length} da fare</span>
+          </div>
+          {slotDaFare.map(v => <React.Fragment key={v.key}>{riga(v, 'slot')}</React.Fragment>)}
+          {!fotoDiOggi && <div style={{ padding: '10px 14px', fontSize: 13, color: '#94a3b8' }}>Apri il Profit Tracker per preparare le slot di oggi.</div>}
+        </div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <h2 style={{ fontWeight: 800 }}>Altre attività</h2>
+          <a href="/profit-tracker/admin-review" style={{ marginLeft: 'auto', color: '#7dd3fc', fontSize: 13 }}>Registro completo</a>
+        </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
           {chip(`${t.daFare} da fare`, t.daFare ? '#fbbf24' : '#4ade80')}
           {chip(`${t.fatte} fatte`, '#4ade80')}
