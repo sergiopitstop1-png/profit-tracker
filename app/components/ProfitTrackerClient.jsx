@@ -393,6 +393,44 @@ const [pausaForm, setPausaForm] = useState(null)   // { modo, ripresa } quando i
 const [gruppiMirati, setGruppiMiratiState] = useState([])
 const [fatteMirate, setFatteMirate] = useState([])
 const setGruppiMirati = (v) => setGruppiMiratiState(prev => { const n = typeof v === 'function' ? v(prev) : v; MIRATE_IDS = new Set(n.filter(g => tipoMirata(g) === 'casino live').flatMap(g => (g.conti || []).map(String))); return n })
+// 27/12/2026 (richiesta di Sergio) — UNA VOLTA SOLA: svuota i gruppi delle mirate (nomi e storico "Fatta" restano) e
+// mette quei conti in mantenimento (i dormienti restano tali); domani le rifà da zero. La riga in oggi_da_fare_stato fa
+// da blocco (non si ripete) e conserva la copia di com'erano gruppi e livelli, per poterli ripristinare.
+const svuotaMirateRef = React.useRef(false)
+useEffect(() => {
+  if (svuotaMirateRef.current || !books.length || !gruppiMirati.some(g => (g.conti || []).length)) return
+  svuotaMirateRef.current = true
+  const esegui = async () => {
+    const chiave = 'impostazione|mirate_svuotate_2026-12-27'
+    const ids = new Set(gruppiMirati.flatMap(g => (g.conti || []).map(String)))
+    const conti = books.filter(b => ids.has(String(b.id)))
+    const copia = JSON.stringify({
+      gruppi: gruppiMirati.map(g => ({ id: g.id, nome: g.nome, tipo: g.tipo, conti: g.conti || [] })),
+      conti: conti.map(b => ({ id: b.id, book: b.nome, intestatario: b.intestatario, livello: b.profilo_livello, ciclo: b.profilo_ciclo_inizio, variante: b.profilo_variante })),
+    })
+    const uid = await lucyUserIdSync()
+    const blocco = await supabase.from('oggi_da_fare_stato').insert([{ user_id: uid, chiave, stato: 'fatto', giorno: new Date().toLocaleDateString('sv-SE'), sezione: 'impostazioni', titolo: 'Mirate svuotate', dettaglio: copia, tag: 'copia' }])
+    if (blocco.error) return   // già fatto (o non salvabile: non tocco nulla)
+    try {
+      const daSpostare = conti.filter(b => b.profilo_livello !== 'dormiente').map(b => b.id)
+      const campi = { profilo_livello: 'mantenimento', profilo_ciclo_inizio: null, profilo_variante: null }
+      if (daSpostare.length) {
+        const { error } = await supabase.from('books').update(campi).in('id', daSpostare)
+        if (error) throw error
+        setBooks(prev => prev.map(b => daSpostare.includes(b.id) ? { ...b, ...campi } : b))
+      }
+      const gruppiIds = gruppiMirati.map(g => g.id)
+      const { error } = await supabase.from('profilazioni_mirate').update({ conti: [] }).in('id', gruppiIds)
+      if (error) throw error
+      setGruppiMirati(prev => prev.map(g => gruppiIds.includes(g.id) ? { ...g, conti: [] } : g))
+      setMessage(`🎯 Mirate svuotate: ${ids.size} conti tolti, ${daSpostare.length} in mantenimento`)
+    } catch (e) {
+      await supabase.from('oggi_da_fare_stato').delete().eq('chiave', chiave)
+      setErrorMessage('Mirate non svuotate: ' + (e?.message || e))
+    }
+  }
+  esegui()
+}, [books, gruppiMirati])
 // 27/09/2026 — SALDI DA AGGIORNARE: conti usati (telefoni via Chrome, Lucy, registro manuale) dopo l'ultima verifica del saldo
 const [bookAttivita, setBookAttivita] = useState([])
 const [saldiDaAggAperto, setSaldiDaAggAperto] = useState(null)   // nome del book aperto nel pannello (null = solo i nomi dei book)
@@ -4173,6 +4211,7 @@ function vociMirateOggi() {
   const oggiM = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' })
   const traGiorni = (iso) => Math.round((new Date(iso + 'T12:00:00') - new Date(oggiM + 'T12:00:00')) / 86400000)
   ;(gruppiMirati || []).forEach(g => {
+    if (!(g.conti || []).length) return   // gruppo svuotato, ancora da rifare
     const r = prossimaMirata(g, fatteMirate || [], giorniPausaTotale)
     if (!r?.prossima) return
     const tra = traGiorni(r.prossima)
