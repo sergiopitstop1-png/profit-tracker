@@ -3760,8 +3760,7 @@ function pianoMant10() {
     books, movimenti, oggi: lucyOggi(),
     mirateIds: new Set((gruppiMirati || []).flatMap(g => (g.conti || []).map(String))),
     escludi: b => b.profilo_livello === 'dormiente' || /\bchius[oa]\b/i.test(String(b.note || '')) && !/chiuder\w*\s+e\s+riaprir/i.test(String(b.note || ''))
-      || bookInRecuperoLimitato(b) || (!PROF_STANDBY && b.profilo_livello === 'attivo') || clienteTerminato(b.intestatario),
-    senzaSlot: b => /(betfair|exchange|smarkets|matchbook)/i.test(String(b.nome || '')),
+      || limitazioniDaNota(b.note).length > 0 || (!PROF_STANDBY && b.profilo_livello === 'attivo') || clienteTerminato(b.intestatario),
   })
 }
 

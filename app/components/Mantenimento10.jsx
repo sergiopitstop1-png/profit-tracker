@@ -41,7 +41,6 @@ export default function Mantenimento10({ piano, pronto, errore, registrazione, o
           </>}
         </div>
       ))}
-      {apribile('aparte', '🚫 Senza slot, fermi', piano.aParte)}
       {apribile('mirate', '🎯 Nelle mirate, fermi', piano.mirateFerme)}
     </div>
   )
