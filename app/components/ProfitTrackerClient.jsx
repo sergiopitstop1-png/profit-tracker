@@ -3761,7 +3761,7 @@ function riepilogoMantenimento60Lucy() {
   return { totale: p.totale, ok: p.totale - p.fermi, daFare, scaduti: 0, inAttesa: 0 }
 }
 
-// 27/12/2026 — 10 slot al giorno. Entrano tutti i conti, tranne dormienti, chiusi, limitati (li segue il recupero),
+// 27/12/2026 — 10 slot al giorno. Entrano tutti i conti, tranne dormienti, chiusi, limitati col recupero acceso,
 // clienti terminati e, se la profilazione è attiva, quelli in profilazione. I conti delle mirate li gestisce Sergio.
 function movimentiConti() {
   return [
@@ -3775,7 +3775,7 @@ function pianoMant10() {
     books, movimenti: movimentiConti(), oggi: lucyOggi(),
     mirateIds: new Set((gruppiMirati || []).flatMap(g => (g.conti || []).map(String))),
     escludi: b => b.profilo_livello === 'dormiente' || /\bchius[oa]\b/i.test(String(b.note || '')) && !/chiuder\w*\s+e\s+riaprir/i.test(String(b.note || ''))
-      || limitazioniDaNota(b.note).length > 0 || (!PROF_STANDBY && b.profilo_livello === 'attivo') || clienteTerminato(b.intestatario),
+      || recuperiConti.some(r => String(r.book_id) === String(b.id) && recuperoAttivo({ stato: r }) && limitazioniDaNota(b.note).includes(r.tipo)) || (!PROF_STANDBY && b.profilo_livello === 'attivo') || clienteTerminato(b.intestatario),
   })
 }
 
