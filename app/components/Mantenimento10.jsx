@@ -29,7 +29,7 @@ export default function Mantenimento10({ piano, pronto, errore, registrazione, o
         <button style={btn(standby ? '#94a3b8' : '#22c55e')} onClick={onStandby}>{standby ? '⏸ Profilazione in standby · Riattiva' : '🟢 Profilazione attiva · Metti in standby'}</button>
       </div>
       <div style={{ fontSize: 12, color: '#94a3b8', margin: '4px 0 8px' }}>
-        {SLOT_AL_GIORNO} slot al giorno, dal conto più fermo · {piano.totale} conti nel giro (un giro completo: {Math.ceil(piano.totale / SLOT_AL_GIORNO)} giorni) · {piano.fermi} senza movimenti registrati da oltre {GIORNI_FERMO} giorni
+        {SLOT_AL_GIORNO} slot al giorno, dal conto più fermo, un conto per cliente · {piano.totale} conti nel giro (un giro completo: {Math.ceil(piano.totale / SLOT_AL_GIORNO)} giorni) · {piano.fermi} senza movimenti registrati da oltre {GIORNI_FERMO} giorni
       </div>
       {!pronto ? <div style={{ fontSize: 12, color: errore ? '#f87171' : '#fbbf24' }}>{errore ? `Storico non letto, ricarica la pagina (${errore})` : 'Carico lo storico delle giocate…'}</div> : piano.oggi.map(v => (
         <div key={v.book.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 0', borderTop: '1px solid rgba(51,65,85,0.5)', opacity: v.fattoOggi ? 0.55 : 1 }}>
