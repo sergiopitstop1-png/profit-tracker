@@ -15,11 +15,13 @@ import { togliParola, aggiornaNotaBook, annullaAvvisiFlusso } from './noteConti'
 export const GIORNI_PRIMO_CONTATTO = 14   // dopo quanti giorni di volume blando contattare il supporto
 export const GIORNI_TRA_TENTATIVI = 30    // dopo un "no" del supporto, riprova dopo questi giorni
 export const GIORNI_VERIFICA_SPORT = 30   // 27/09/2026: ogni 30 giorni verifica se la limitazione sport è stata tolta
-// 27/09/2026 — TETTO AI RECUPERI ATTIVI: solo questi conti ricevono azioni; gli altri aspettano in coda.
-// Quando un posto si libera (recuperato, non scommette più, messo in attesa) entra da solo il primo della coda.
-// Priorità: livello del conto (profilazione → mantenimento → dormiente), poi classe del book (A → B → C),
-// poi la limitazione più vecchia. Colonne recupero_conti.attivo_dal / in_attesa_manuale (vedi recupero_attivi.sql).
-export const MAX_RECUPERI_ATTIVI = 20
+// 27/12/2026 (Sergio) — RECUPERO A MANO: niente coda automatica né tetto. Ogni conto limitato ha un flag nella sezione
+// Recuperi; solo i conti col flag ricevono azioni e avvisi, e i 14 giorni contano dal flag.
+// Il flag sta in recupero_conti.passi_fatti.flag (data di accensione), così i vecchi attivo_dal automatici non contano.
+// Dopo MAX_RIFIUTI no del supporto il flag si spegne da solo e compare un richiamo dopo GIORNI_RICHIAMO.
+export const MAX_RIFIUTI = 3
+export const GIORNI_RICHIAMO = 90
+const GIORNI_ARRETRATI = 14   // operazioni non generate perché l'app era chiusa: si recuperano fino a 14 giorni indietro
 // 12/10/2026 (Sergio) — AZZERAMENTO DEL RECUPERO: i conteggi ripartono da questa data (stessa di LUCY_AZZERAMENTO nel client).
 // Passi fatti e tentativi col supporto restano salvati: cambiano solo le scadenze (primo contatto, nuovo tentativo, verifica sport).
 // Per tornare indietro: rimetti qui una data precedente.
@@ -107,35 +109,32 @@ export function contiInRecupero(books, recuperi, getRecuperoProtocollo) {
   return out.sort((a, b) => (a.book.nome || '').localeCompare(b.book.nome || '') || (a.book.intestatario || '').localeCompare(b.book.intestatario || ''))
 }
 
-// Priorità in coda (numero più basso = prima)
-export function prioritaRecupero(item, getClasseBook) {
-  const liv = String(item.book?.profilo_livello || '')
-  const pLiv = liv === 'attivo' ? 0 : liv.startsWith('mantenimento') ? 1 : 2
-  const cl = getClasseBook ? getClasseBook(item.book?.nome) : 'C'
-  const pCl = cl === 'A' ? 0 : (cl === 'B' || cl === 'B_CASINO') ? 1 : 2
-  return [pLiv, pCl, item.stato?.iniziato || '9999']
+export const flagDal = (stato) => stato?.passi_fatti?.flag || null
+export const recuperoAttivo = (item) => !!flagDal(item?.stato)
+// tentativi col supporto da quando il flag è acceso (i precedenti restano nello storico ma non contano più)
+export const tentativiDalFlag = (stato) => (stato?.tentativi || []).filter(t => String(t.data) >= (flagDal(stato) || ''))
+export const rifiutiDalFlag = (stato) => tentativiDalFlag(stato).filter(t => t.esito === 'no').length
+export function statoFlagAcceso(stato, oggi) {
+  const passi = { ...(stato?.passi_fatti || {}), flag: oggi }; delete passi.richiamo
+  return { passi_fatti: passi, attivo_dal: oggi, in_attesa_manuale: false }
 }
-const confrontaPriorita = (a, b) => a[0] - b[0] || a[1] - b[1] || String(a[2]).localeCompare(String(b[2]))
-export const recuperoAttivo = (item) => !!item?.stato?.attivo_dal
+export function statoFlagSpento(stato, richiamo = null) {
+  const passi = { ...(stato?.passi_fatti || {}) }; delete passi.flag; delete passi.richiamo
+  if (richiamo) passi.richiamo = richiamo
+  return { passi_fatti: passi, attivo_dal: null, in_attesa_manuale: true }
+}
+export const dataRichiamo = (oggi) => addGiorniISO(oggi, GIORNI_RICHIAMO)
+// quante operazioni a settimana richiede un recupero acceso (le volte al mese diventano quota settimanale)
+export function operazioniSettimana(proto) {
+  const p = proto?.periodica
+  if (!p) return 0
+  return p.frequenza === 'settimanale' ? 1 : p.frequenza === 'mensile' ? (p.volte || 1) * 12 / 52 : 0
+}
+
 // L'azione di recupero di oggi è SPORT? (solo queste le colloca Lucy negli incroci; Slot/Virtuali/offline sono a mano)
 export function recuperoSport(testo) {
   const m = String(testo || '').match(/oggi (Sport|Slot|Virtuali|giochi offline)\s*$/i)
   return m ? /^sport$/i.test(m[1]) : /sport/i.test(String(testo || ''))
-}
-
-// Conti della coda da attivare adesso per riempire i posti liberi
-export function daPromuovere(lista, getClasseBook, max = MAX_RECUPERI_ATTIVI) {
-  const validi = (lista || []).filter(it => it.stato && it.proto?.disponibile)
-  const liberi = max - validi.filter(recuperoAttivo).length
-  if (liberi <= 0) return []
-  return validi.filter(it => !recuperoAttivo(it) && !it.stato.in_attesa_manuale)
-    .map(it => ({ it, p: prioritaRecupero(it, getClasseBook) }))
-    .sort((a, b) => confrontaPriorita(a.p, b.p)).slice(0, liberi).map(x => x.it)
-}
-// Coda ordinata (per il pannello)
-export function codaRecuperi(lista, getClasseBook) {
-  return (lista || []).filter(it => !recuperoAttivo(it)).map(it => ({ it, p: prioritaRecupero(it, getClasseBook) }))
-    .sort((a, b) => (a.it.stato?.in_attesa_manuale ? 1 : 0) - (b.it.stato?.in_attesa_manuale ? 1 : 0) || confrontaPriorita(a.p, b.p)).map(x => x.it)
 }
 
 // Esito finale di un recupero, per il riepilogo per book (tabella recupero_esiti)
@@ -147,10 +146,10 @@ export async function registraEsitoRecupero(book, tipo, stato, esito) {
 
 // Prossimo contatto col supporto: { data, motivo } — i giorni contano da quando il recupero è ATTIVO
 export function prossimoContatto(item, oggi = oggiISO()) {
-  const inizio00 = item.stato?.attivo_dal || item.stato?.iniziato || oggi
+  const inizio00 = flagDal(item.stato) || item.stato?.iniziato || oggi
   const inizio0 = inizio00 < AZZERAMENTO_RECUPERO ? AZZERAMENTO_RECUPERO : inizio00   // 12/10/2026: si riparte da zero
   const inizio = addGiorniISO(inizio0, PAUSA_REC.giorni(inizio0, oggi))   // + giorni di pausa
-  const tentativi = item.stato?.tentativi || []
+  const tentativi = tentativiDalFlag(item.stato)
   const primo = item.proto?.primoContattoGiorni ?? GIORNI_PRIMO_CONTATTO
   if (!tentativi.length) {
     const d = new Date(new Date(inizio + 'T00:00:00').getTime() + primo * 86400000).toLocaleDateString('sv-SE')
@@ -212,18 +211,18 @@ export function azioniRecuperoOggi(item, oggi = oggiISO()) {
 export function avvisiRecupero(item, oggi = oggiISO()) {
   const { book, tipo, proto, stato } = item
   if (!proto || !proto.disponibile) return []
-  if (!recuperoAttivo(item)) return []          // in coda: nessuna azione finché non entra tra gli attivi
+  if (!recuperoAttivo(item)) return []          // flag spento: nessuna azione
   if (PAUSA_REC.totale()) return []             // profilazione in pausa totale: il recupero si ferma
   const out = []
   const lbl = tipo === 'sport' ? 'limitato sport' : 'limitato bonus'
   const base = `rec|${book.id}|${tipo}`
   const meta = { flusso: tipo, book_id: String(book.id) }
   // periodica: se oggi azioniRecuperoOggi la prevede
-  const periodiche = azioniRecuperoOggi({ ...item, stato: { ...(stato || {}), tentativi: [{ data: oggi, esito: 'attesa' }] } }, oggi)
-  periodiche.forEach((testo, i) => out.push({ chiave: `${base}|per|${oggi}|${i}`, tipo: 'recupero', titolo: testo.replace(/^🔧 Recupero \([^)]*\): /, ''), sottotitolo: `🔧 Recupero ${lbl}`, meta: { ...meta, azione: 'periodica' } }))
+  const periodiche = azioniRecuperoOggi({ ...item, stato: { ...(stato || {}), tentativi: [{ data: '9999-12-31', esito: 'attesa' }] } }, oggi)
+  periodiche.forEach((testo, i) => out.push({ chiave: `${base}|per|${oggi}|${i}`, tipo: 'recupero', data_prevista: oggi, titolo: testo.replace(/^🔧 Recupero \([^)]*\): /, ''), sottotitolo: `🔧 Recupero ${lbl}`, meta: { ...meta, azione: 'periodica' } }))
   const pc = prossimoContatto(item, oggi)
   if (pc.data && oggi >= pc.data) out.push({ chiave: `${base}|contatto|${pc.data}`, tipo: 'recupero', data_prevista: pc.data, titolo: proto.testoContatto || 'contatta il supporto (chat/mail) per info sulle promozioni, da GIOCATORE, poi chiedi la rivalutazione del conto', sottotitolo: `🔧 Recupero ${lbl} · ${pc.motivo}`, meta: { ...meta, azione: 'contatto' } })
-  const inizioAtt0 = stato?.attivo_dal || stato?.iniziato
+  const inizioAtt0 = flagDal(stato)
   const inizioAtt = inizioAtt0 && inizioAtt0 < AZZERAMENTO_RECUPERO ? AZZERAMENTO_RECUPERO : inizioAtt0   // 12/10/2026: la verifica ogni 30 giorni riparte da zero
   if (tipo === 'sport' && inizioAtt) {
     const n = Math.floor(diffGiorni(inizioAtt, oggi) / GIORNI_VERIFICA_SPORT)
@@ -231,6 +230,29 @@ export function avvisiRecupero(item, oggi = oggiISO()) {
       const d = new Date(new Date(inizioAtt + 'T00:00:00').getTime() + n * GIORNI_VERIFICA_SPORT * 86400000).toLocaleDateString('sv-SE')
       out.push({ chiave: `${base}|verifica|${d}`, tipo: 'recupero', data_prevista: d, titolo: 'verifica se la limitazione sport è stata tolta', sottotitolo: `🔧 Recupero limitato sport · controllo ogni ${GIORNI_VERIFICA_SPORT} giorni`, meta: { ...meta, azione: 'verifica_sport' } })
     }
+  }
+  return out
+}
+
+// Avvisi di oggi più le operazioni periodiche dei giorni in cui l'app non è stata aperta (dal flag, max 14 giorni)
+export function avvisiRecuperoConArretrati(item, oggi = oggiISO()) {
+  if (!recuperoAttivo(item)) return []
+  const out = avvisiRecupero(item, oggi)
+  const limite = addGiorniISO(oggi, -GIORNI_ARRETRATI)
+  let d = flagDal(item.stato) > limite ? flagDal(item.stato) : limite
+  for (; d < oggi; d = addGiorniISO(d, 1)) out.push(...avvisiRecupero(item, d).filter(r => r.meta?.azione === 'periodica'))
+  return out
+}
+
+// Richiamo dopo i rifiuti: il flag è spento, dopo 90 giorni si ripropone di riaccenderlo
+export function avvisiRichiamo(books, recuperi, oggi = oggiISO()) {
+  const out = []
+  for (const r of recuperi || []) {
+    const d = r.passi_fatti?.richiamo
+    if (!d || d > oggi || flagDal(r)) continue
+    const book = (books || []).find(b => String(b.id) === String(r.book_id))
+    if (!book || !limitazioniDaNota(book.note).includes(r.tipo)) continue
+    out.push({ chiave: `rec|${book.id}|${r.tipo}|richiamo|${d}`, tipo: 'recupero', book_id: book.id, data_prevista: d, titolo: `sono passati ${GIORNI_RICHIAMO} giorni dai rifiuti: se vuoi riprovare, riaccendi il flag nella sezione Recuperi`, sottotitolo: `🔧 Recupero limitato ${r.tipo}`, meta: { flusso: r.tipo, book_id: String(book.id), azione: 'richiamo' } })
   }
   return out
 }
@@ -281,23 +303,20 @@ export function avvisiRiprovaSport(books, recuperi, oggi = oggiISO()) {
 // ─── STILI ──────────────────────────────────────────────────────────
 const inp = { background: '#0b1220', color: '#f8fafc', border: '1px solid rgba(51,65,85,0.9)', borderRadius: 8, padding: '5px 8px', fontSize: 12 }
 const btn = (c) => ({ padding: '5px 10px', borderRadius: 8, border: `1px solid ${c}66`, background: `${c}1a`, color: c, fontWeight: 700, fontSize: 12, cursor: 'pointer' })
-const LIV = { attivo: ['🟢 Profilazione', '#22c55e'], dormiente: ['⚫ Dormiente', '#94a3b8'] }
 
-// ─── PANNELLO NELLA TAB PROFILAZIONE ────────────────────────────────
-export default function RecuperoContiPanel({ books, recuperi, setRecuperi, setBooks, setAvvisi, avvisi, getClasseBook, getRecuperoProtocollo, onMessage, onError }) {
+// ─── SEZIONE RECUPERI (27/12/2026) ──────────────────────────────────
+// Tutti i conti limitati (dalle note), per classe e per book, con il flag per farli entrare in recupero.
+const CLASSI = [['A', 'Classe A'], ['B', 'Classe B'], ['C', 'Classe C']]
+const GIORNI_ROSSO = 60
+export default function RecuperoContiPanel({ books, recuperi, setRecuperi, setBooks, setAvvisi, getClasseBook, getRecuperoProtocollo, ultimoMovimento, onMessage, onError }) {
   const lista = contiInRecupero(books, recuperi, getRecuperoProtocollo)
   const [aperto, setAperto] = useState(null)
   const [nuovoTent, setNuovoTent] = useState({})
   const [salvando, setSalvando] = useState(false)
-  const [mostra, setMostra] = useState(false)   // 27/09/2026: chiuso di default, è una scheda da consultare
-  const [mostraCoda, setMostraCoda] = useState(false)
-  const [mostraRiepilogo, setMostraRiepilogo] = useState(false)
-  const [esiti, setEsiti] = useState([])
-  useEffect(() => { supabase.from('recupero_esiti').select('*').then(({ data }) => setEsiti(data || [])) }, [recuperi])
+  const [soloAccesi, setSoloAccesi] = useState(false)
+  const [esiti, setEsiti] = useState([])   // storico: recuperati e "non scommette più"
+  useEffect(() => { supabase.from('recupero_esiti').select('nome,esito').then(({ data }) => setEsiti(data || [])) }, [recuperi])
   const oggi = oggiISO()
-  const attivi = lista.filter(recuperoAttivo)
-  const coda = codaRecuperi(lista, getClasseBook)
-  if (lista.length === 0 && !(books || []).some(b => b.sport_bloccato || nonScommetteDaNota(b.note))) return null
   const chiave = (it) => `${it.book.id}|${it.tipo}`
 
   async function assicuraRiga(it) {
@@ -344,23 +363,25 @@ export default function RecuperoContiPanel({ books, recuperi, setRecuperi, setBo
     onMessage(`${it.book.nome} (${it.book.intestatario || '—'}) recuperato 🎉 — nota aggiornata`)
   }
 
-  async function attivaOra(it) {
-    const pieno = attivi.length >= MAX_RECUPERI_ATTIVI
-    if (!window.confirm(`${it.book.nome} · ${it.book.intestatario || '—'} (limitato ${it.tipo}): attivo il recupero adesso?${pieno ? `\n\nAttenzione: i recuperi attivi sono già ${attivi.length} su ${MAX_RECUPERI_ATTIVI}, questo li supera.` : ''}`)) return
-    setSalvando(true)
-    await aggiorna(it, { attivo_dal: oggi, in_attesa_manuale: false })
-    setSalvando(false)
-    onMessage(`⏫ Recupero attivato: ${it.book.nome} (${it.book.intestatario || '—'})`)
-  }
-  async function mettiInAttesa(it) {
-    if (!window.confirm(`${it.book.nome} · ${it.book.intestatario || '—'} (limitato ${it.tipo}): lo rimetto in coda?\nNon riceve più azioni e non rientra da solo: lo riattivi tu con ⏫. Il suo posto va al primo della coda.`)) return
-    setSalvando(true)
-    await aggiorna(it, { attivo_dal: null, in_attesa_manuale: true })
-    await annullaAvvisiFlusso(it.book.id, it.tipo, 'recupero rimesso in coda', setAvvisi)
-    setSalvando(false)
-    onMessage(`⏸ In coda: ${it.book.nome} (${it.book.intestatario || '—'})`)
-  }
+  const nonSiRecupera = (it) => /bet\s*365/i.test(it.book.nome || '')
+  const accendibile = (it) => !nonSiRecupera(it) && !!it.proto?.disponibile
 
+  async function accendi(it) { await aggiorna(it, statoFlagAcceso(it.stato, oggi)) }
+  async function spegni(it) {
+    await aggiorna(it, statoFlagSpento(it.stato))
+    await annullaAvvisiFlusso(it.book.id, it.tipo, 'recupero spento', setAvvisi)
+  }
+  async function cambiaFlag(it) {
+    setSalvando(true)
+    try { if (recuperoAttivo(it)) await spegni(it); else await accendi(it) } finally { setSalvando(false) }
+  }
+  async function cambiaBook(nome, voci, acceso) {
+    const daCambiare = voci.filter(it => accendibile(it) && recuperoAttivo(it) !== acceso)
+    if (!daCambiare.length || !window.confirm(`${nome}: ${acceso ? 'accendo' : 'spengo'} il recupero su ${daCambiare.length} conti?`)) return
+    setSalvando(true)
+    try { for (const it of daCambiare) { if (acceso) await accendi(it); else await spegni(it) } } finally { setSalvando(false) }
+    onMessage(`🔧 ${nome}: ${daCambiare.length} recuperi ${acceso ? 'accesi' : 'spenti'}`)
+  }
   async function sportBloccato(it, valore) {
     const msg = valore
       ? `${it.book.nome} · ${it.book.intestatario || ''}: questo conto NON potrà MAI PIÙ scommettere sullo sport?\nEsce dal recupero sport e da tutti gli incroci sport di Lucy (resta per il casinò).`
@@ -380,93 +401,49 @@ export default function RecuperoContiPanel({ books, recuperi, setRecuperi, setBo
   }
   const bloccati = (books || []).filter(b => b.sport_bloccato)
 
-  const daFareOggi = attivi.filter(it => azioniRecuperoOggi(it, oggi).length > 0).length
-  // riepilogo per book: attivi, in coda, recuperati, non scommette più, giorni medi per recuperare, azioni fatte
-  const riepilogo = (() => {
-    const m = {}
-    const riga = (nome) => { const k = String(nome || '—').toLowerCase().trim(); return (m[k] = m[k] || { nome: nome || '—', attivi: 0, coda: 0, recuperati: 0, persi: 0, fermi: 0, giorni: [], azioni: 0 }) }
-    for (const it of lista) riga(it.book.nome)[recuperoAttivo(it) ? 'attivi' : 'coda']++
-    for (const b of books || []) if (!b.sport_bloccato && nonScommetteDaNota(b.note)) riga(b.nome).fermi++   // 16/10/2026: sport fermo per ora (nota "non scommette")
-    for (const e of esiti) { const r = riga(e.nome); if (e.esito === 'recuperato') { r.recuperati++; const da = e.attivo_dal || e.iniziato; if (da && e.chiuso_il) r.giorni.push(diffGiorni(da, e.chiuso_il)) } else r.persi++ }
-    for (const a of avvisi || []) if (a.tipo === 'recupero' && a.stato === 'fatto') { const b = (books || []).find(x => String(x.id) === String(a.book_id)); if (b) riga(b.nome).azioni++ }
-    return Object.values(m).sort((a, b) => (b.attivi + b.coda) - (a.attivi + a.coda))
-  })()
+  const accesi = lista.filter(recuperoAttivo)
+  const aSettimana = Math.ceil(accesi.reduce((n, it) => n + operazioniSettimana(it.proto), 0))
+  const classeDi = (nome) => { const c = getClasseBook ? getClasseBook(nome) : 'C'; return c === 'A' ? 'A' : c === 'B' || c === 'B_CASINO' ? 'B' : 'C' }
+  const perBook = new Map()
+  for (const it of lista) {
+    if (soloAccesi && !recuperoAttivo(it)) continue
+    const k = String(it.book.nome || '—').trim().toLowerCase()
+    if (!perBook.has(k)) perBook.set(k, { nome: it.book.nome || '—', voci: [] })
+    perBook.get(k).voci.push(it)
+  }
 
-  return (
-    <div style={{ background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 16, padding: '14px 16px', marginBottom: 16 }}>
-      <div onClick={() => setMostra(!mostra)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', gap: 8, flexWrap: 'wrap' }}>
-        <div style={{ fontSize: 14, fontWeight: 900, color: '#fca5a5' }}>🔧 Recupero conti limitati · attivi {attivi.length}/{MAX_RECUPERI_ATTIVI} · in coda {coda.length} {mostra ? '▾' : '▸'}</div>
-        <div style={{ fontSize: 12, color: '#94a3b8' }}>
-          {daFareOggi > 0 ? <b style={{ color: '#fbbf24' }}>{daFareOggi} con azioni oggi</b> : 'nessuna azione oggi'} · scrivi "limitato bonus" o "limitato sport" nella nota del book
+  const riga = (it) => {
+    const k = chiave(it)
+    const isOpen = aperto === k
+    const proto = it.proto
+    const on = recuperoAttivo(it)
+    const fatti = it.stato?.passi_fatti || {}
+    const tentativi = it.stato?.tentativi || []
+    const ultimoTent = [...tentativi].sort((a, b) => String(a.data).localeCompare(String(b.data))).slice(-1)[0]
+    const pc = on && proto?.disponibile ? prossimoContatto(it, oggi) : null
+    const azOggi = on ? azioniRecuperoOggi(it, oggi) : []
+    const nPassi = proto?.passi?.length || 0
+    const nFatti = Object.keys(fatti).filter(x => /^\d+$/.test(x)).length
+    const f = nuovoTent[k] || { data: oggi, esito: 'attesa', nota: '' }
+    const mov = ultimoMovimento ? ultimoMovimento(it.book.id) : ''
+    const giorniFermo = mov ? diffGiorni(mov, oggi) : null
+    return (
+      <div key={k} style={{ borderTop: '1px solid rgba(51,65,85,0.5)' }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 4px', fontSize: 12 }}>
+          {accendibile(it) || on
+            ? <input type="checkbox" checked={on} disabled={salvando} onChange={() => cambiaFlag(it)} title={on ? 'Spegni il recupero' : 'Fai entrare in recupero'} style={{ width: 17, height: 17 }} />
+            : <span style={{ width: 17, textAlign: 'center' }}>—</span>}
+          <b style={{ color: '#f8fafc', cursor: 'pointer' }} onClick={() => setAperto(isOpen ? null : k)}>{it.book.intestatario || '—'} {isOpen ? '▾' : '▸'}</b>
+          <span style={{ color: it.tipo === 'bonus' ? '#f87171' : '#facc15' }}>limitato {it.tipo}</span>
+          {nonSiRecupera(it) ? <span style={{ color: '#94a3b8' }}>non si recupera</span> : !proto?.disponibile && <span style={{ color: '#fb923c' }} title={proto?.motivo || ''}>manca scheda</span>}
+          <span style={{ color: giorniFermo === null || giorniFermo > GIORNI_ROSSO ? '#f87171' : '#94a3b8' }}>{mov ? `mosso il ${dataIt(mov)} (${giorniFermo} gg)` : 'mai mosso'}</span>
+          <span style={{ marginLeft: 'auto', color: '#64748b' }}>
+            {tentativi.length ? `tentativi ${tentativi.length} · ultimo ${ultimoTent.esito === 'ok' ? 'sbloccato' : ultimoTent.esito === 'no' ? 'rifiutato' : 'in attesa'} ${dataIt(ultimoTent.data)}` : 'nessun tentativo'}
+            {on ? ` · acceso dal ${dataIt(flagDal(it.stato))}${pc?.data ? ` · supporto dal ${dataIt(pc.data)}` : pc ? ` · ${pc.motivo}` : ''}` : fatti.richiamo ? ` · richiamo il ${dataIt(fatti.richiamo)}` : ''}
+          </span>
         </div>
-      </div>
-      {mostra && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button style={btn('#94a3b8')} onClick={() => setMostraCoda(!mostraCoda)}>⏳ Coda ({coda.length}) {mostraCoda ? '▾' : '▸'}</button>
-            <button style={btn('#94a3b8')} onClick={() => setMostraRiepilogo(!mostraRiepilogo)}>📊 Riepilogo per book {mostraRiepilogo ? '▾' : '▸'}</button>
-          </div>
-          {mostraRiepilogo && (
-            <div style={{ overflowX: 'auto', background: 'rgba(11,18,32,0.75)', border: '1px solid rgba(51,65,85,0.7)', borderRadius: 12, padding: 8 }}>
-              <table style={{ width: '100%', fontSize: 12, color: '#e2e8f0', borderCollapse: 'collapse' }}>
-                <thead><tr style={{ color: '#94a3b8', textAlign: 'right' }}><th style={{ textAlign: 'left', padding: 4 }}>Book</th><th>Attivi</th><th>In coda</th><th>Recuperati</th><th>Non scommettono più</th><th title="Nota: LIMITATO SPORT NON SCOMMETTE. Si riprova ogni 60 giorni">Sport fermo (nota)</th><th>Giorni medi</th><th>Azioni fatte</th></tr></thead>
-                <tbody>{riepilogo.map(r => (
-                  <tr key={r.nome} style={{ textAlign: 'right', borderTop: '1px solid rgba(51,65,85,0.5)' }}>
-                    <td style={{ textAlign: 'left', padding: 4, fontWeight: 700 }}>{r.nome}</td><td>{r.attivi}</td><td>{r.coda}</td>
-                    <td style={{ color: r.recuperati ? '#22c55e' : undefined }}>{r.recuperati}</td><td style={{ color: r.persi ? '#f87171' : undefined }}>{r.persi}</td><td style={{ color: r.fermi ? '#fbbf24' : undefined }}>{r.fermi}</td>
-                    <td>{r.giorni.length ? Math.round(r.giorni.reduce((x, y) => x + y, 0) / r.giorni.length) : '—'}</td><td style={{ paddingRight: 4 }}>{r.azioni}</td>
-                  </tr>))}</tbody>
-              </table>
-              <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>I recuperati e i "non scommettono più" si contano da oggi in poi. Giorni medi: da quando il recupero è attivo a quando è recuperato. "Sport fermo (nota)": conti con LIMITATO SPORT NON SCOMMETTE, solo casinò, nuovo tentativo ogni 60 giorni.</div>
-            </div>
-          )}
-          {mostraCoda && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, background: 'rgba(11,18,32,0.5)', borderRadius: 12, padding: 8 }}>
-              <div style={{ fontSize: 11, color: '#94a3b8' }}>In ordine di priorità: profilazione → mantenimento → dormienti, poi book di classe A → B → C, poi la limitazione più vecchia. Entrano da soli quando si libera un posto.</div>
-              {coda.map((it, i) => (
-                <div key={chiave(it)} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, padding: '4px 6px', borderTop: '1px solid rgba(51,65,85,0.4)' }}>
-                  <span style={{ color: '#64748b', width: 24 }}>{i + 1}.</span>
-                  <b style={{ color: '#f8fafc' }}>{it.book.nome}</b>
-                  <span style={{ color: '#94a3b8' }}>{it.book.intestatario || '—'}</span>
-                  <span style={{ color: it.tipo === 'bonus' ? '#f87171' : '#facc15' }}>limitato {it.tipo}</span>
-                  {!it.proto?.disponibile && <span style={{ color: '#f87171' }}>{it.proto?.motivo || 'nessun protocollo'}</span>}
-                  {it.stato?.in_attesa_manuale && <span style={{ color: '#fbbf24' }}>⏸ messo in coda a mano</span>}
-                  {it.proto?.disponibile && <button style={{ ...btn('#38bdf8'), marginLeft: 'auto' }} disabled={salvando} onClick={() => attivaOra(it)}>⏫ Attiva ora</button>}
-                </div>
-              ))}
-            </div>
-          )}
-          {attivi.map(it => {
-            const k = chiave(it)
-            const isOpen = aperto === k
-            const proto = it.proto
-            const fatti = it.stato?.passi_fatti || {}
-            const tentativi = it.stato?.tentativi || []
-            const giorni = it.stato?.iniziato ? diffGiorni(it.stato.iniziato, oggi) : 0
-            const pc = proto?.disponibile ? prossimoContatto(it, oggi) : null
-            const azOggi = azioniRecuperoOggi(it, oggi)
-            const [livLbl, livCol] = LIV[it.book.profilo_livello] || (String(it.book.profilo_livello || '').startsWith('mantenimento') ? ['🟡 Mantenimento', '#fbbf24'] : ['— Non impostato', '#64748b'])
-            const nPassi = proto?.passi?.length || 0
-            const nFatti = Object.keys(fatti).length
-            const f = nuovoTent[k] || { data: oggi, esito: 'attesa', nota: '' }
-            return (
-              <div key={k} style={{ background: 'rgba(11,18,32,0.75)', border: `1px solid ${azOggi.length ? 'rgba(251,191,36,0.5)' : 'rgba(51,65,85,0.7)'}`, borderRadius: 12 }}>
-                <div onClick={() => setAperto(isOpen ? null : k)} style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', flexWrap: 'wrap' }}>
-                  <span style={{ color: '#f87171', fontSize: 11, transform: isOpen ? 'rotate(90deg)' : 'none', display: 'inline-block' }}>▶</span>
-                  <b style={{ color: '#f8fafc', fontSize: 13 }}>{it.book.nome}</b>
-                  <span style={{ color: '#94a3b8', fontSize: 12 }}>{it.book.intestatario || '—'}</span>
-                  <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 6, fontWeight: 800, background: it.tipo === 'bonus' ? 'rgba(239,68,68,0.18)' : 'rgba(250,204,21,0.18)', color: it.tipo === 'bonus' ? '#f87171' : '#facc15' }}>limitato {it.tipo}</span>
-                  <span style={{ fontSize: 10, color: livCol }}>{livLbl}</span>
-                  <span style={{ marginLeft: 'auto', fontSize: 11, color: '#64748b' }}>
-                    {!proto?.disponibile ? <span style={{ color: '#f87171' }}>{proto?.motivo || 'recupero non disponibile'}</span>
-                      : <>{it.stato ? `da ${giorni} gg` : 'appena rilevato'} · passi {nFatti}/{nPassi} · tentativi {tentativi.length}{pc?.data ? ` · supporto dal ${dataIt(pc.data)}` : pc ? ` · ${pc.motivo}` : ''}</>}
-                  </span>
-                </div>
-                {azOggi.length > 0 && !isOpen && (
-                  <div style={{ padding: '0 12px 8px 30px', fontSize: 12, color: '#fbbf24' }}>{azOggi.map((a, i) => <div key={i}>{a}</div>)}</div>
-                )}
-                {isOpen && (
-                  <div style={{ padding: '4px 14px 12px 30px', fontSize: 12, color: '#cbd5e1' }}>
+        {isOpen && (
+          <div style={{ padding: '4px 14px 12px 30px', fontSize: 12, color: '#cbd5e1' }}>
                     {!proto?.disponibile ? (
                       <div style={{ color: '#fca5a5' }}>{proto?.motivo || 'Nessuna procedura di recupero per questo book.'}</div>
                     ) : (
@@ -500,19 +477,52 @@ export default function RecuperoContiPanel({ books, recuperi, setRecuperi, setBo
                           <input value={f.nota} placeholder="nota (operatore, cosa hai detto…)" onChange={e => setNuovoTent(p => ({ ...p, [k]: { ...f, nota: e.target.value } }))} style={{ ...inp, flex: 1, minWidth: 160 }} />
                           <button style={btn('#38bdf8')} onClick={() => aggiungiTentativo(it)}>Registra tentativo</button>
                         </div>
-                        <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>Dopo un rifiuto l'agenda ti ricorda di riprovare dopo {GIORNI_TRA_TENTATIVI} giorni.</div>
+                        <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>Dopo un rifiuto si riprova dopo {GIORNI_TRA_TENTATIVI} giorni; al terzo il flag si spegne e ti richiamo dopo {GIORNI_RICHIAMO}.</div>
                       </>
                     )}
-                    <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
-                      {it.tipo === 'sport' && <button style={btn('#f87171')} disabled={salvando} onClick={() => sportBloccato(it, true)} title="Il book non fa più scommettere: esce per sempre dallo sport">🚫 Non scommette più</button>}
-                      <button style={btn('#94a3b8')} disabled={salvando} onClick={() => mettiInAttesa(it)} title="Libera il posto per il primo della coda">⏸ Metti in coda</button>
-                      <button style={btn('#22c55e')} disabled={salvando} onClick={() => recuperato(it)}>✅ Recuperato</button>
-                    </div>
+            {azOggi.length === 0 && on && <div style={{ color: '#64748b', marginTop: 4 }}>Nessuna operazione oggi ({nFatti}/{nPassi} passi fatti).</div>}
+            <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+              {it.tipo === 'sport' && <button style={btn('#f87171')} disabled={salvando} onClick={() => sportBloccato(it, true)} title="Il book non fa più scommettere: esce per sempre dallo sport">🚫 Non scommette più</button>}
+              <button style={btn('#22c55e')} disabled={salvando} onClick={() => recuperato(it)}>✅ Recuperato</button>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 16, padding: '14px 16px', marginBottom: 16 }}>
+      <div style={{ fontSize: 14, fontWeight: 900, color: '#fca5a5' }}>🔧 Recuperi accesi: {accesi.length} su {lista.length} · circa {aSettimana} operazioni a settimana</div>
+      <div style={{ fontSize: 12, color: '#94a3b8', margin: '4px 0 8px' }}>La spunta fa entrare il conto in recupero. Le operazioni di oggi arrivano negli Avvisi. I conti si aggiungono scrivendo "limitato bonus" o "limitato sport" nella nota.</div>
+      <button style={btn('#94a3b8')} onClick={() => setSoloAccesi(!soloAccesi)}>{soloAccesi ? 'Mostra tutti' : 'Mostra solo gli accesi'}</button>
+      {CLASSI.map(([cl, titolo]) => {
+        const gruppi = [...perBook.values()].filter(g => classeDi(g.nome) === cl).sort((a, b) => a.nome.localeCompare(b.nome))
+        if (!gruppi.length) return null
+        return (
+          <div key={cl} style={{ marginTop: 12 }}>
+            <div style={{ fontSize: 13, fontWeight: 900, color: '#f8fafc' }}>{titolo}</div>
+            {gruppi.map(g => {
+              const on = g.voci.filter(recuperoAttivo).length
+              const puo = g.voci.filter(accendibile).length
+              return (
+                <div key={g.nome} style={{ background: 'rgba(11,18,32,0.75)', border: '1px solid rgba(51,65,85,0.7)', borderRadius: 12, padding: '8px 10px', marginTop: 6 }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <b style={{ color: '#f8fafc', fontSize: 13 }}>{g.nome}</b>
+                    <span style={{ fontSize: 12, color: '#64748b' }}>{on} accesi su {g.voci.length}{(() => { const n = esiti.filter(e => e.esito === 'recuperato' && String(e.nome || '').trim().toLowerCase() === g.nome.trim().toLowerCase()).length; return n ? ` · ✅ ${n} recuperati` : '' })()}</span>
+                    <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                      {on < puo && <button style={btn('#22c55e')} disabled={salvando} onClick={() => cambiaBook(g.nome, g.voci, true)}>Attiva tutti</button>}
+                      {on > 0 && <button style={btn('#94a3b8')} disabled={salvando} onClick={() => cambiaBook(g.nome, g.voci, false)}>Spegni tutti</button>}
+                    </span>
                   </div>
-                )}
-              </div>
-            )
-          })}
+                  {[...g.voci].sort((a, b) => (a.book.intestatario || '').localeCompare(b.book.intestatario || '')).map(riga)}
+                </div>
+              )
+            })}
+          </div>
+        )
+      })}
+      {lista.length === 0 && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 8 }}>Nessun conto limitato nelle note.</div>}
           {bloccati.length > 0 && (
             <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4, padding: '8px 10px', borderRadius: 10, background: 'rgba(11,18,32,0.6)', border: '1px solid rgba(51,65,85,0.6)' }}>
               <b style={{ color: '#f87171' }}>🚫 Sport bloccato per sempre ({bloccati.length})</b> — fuori da tutti gli incroci sport, restano per il casinò:
@@ -524,8 +534,6 @@ export default function RecuperoContiPanel({ books, recuperi, setRecuperi, setBo
               ))}
             </div>
           )}
-        </div>
-      )}
     </div>
   )
 }

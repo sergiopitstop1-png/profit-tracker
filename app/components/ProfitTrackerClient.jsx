@@ -14,14 +14,14 @@ import { RisparmiCard, calcolaRisparmi, maturaInteressi, normalizza as normalizz
 import SlotConsigliate, { PulsanteSlot, parlaDiSlot, ListaSlotUnica } from './SlotConsigliate'
 import ProfiliamoOggi from './ProfiliamoOggi'
 import { LIVELLI_FEDELTA, FEDELTA_FINE_PROGRAMMA, pianoFedeltaSettimanale } from './livelliFedelta'   // 03/11/2026: livelli Argento/Oro (Premium Club, Gold Club)
-import RecuperoContiPanel, { contiInRecupero, azioniRecuperoOggi, limitazioniDaNota, daPromuovere, recuperoSport, sportBloccatoBook } from './RecuperoConti'
+import RecuperoContiPanel, { contiInRecupero, azioniRecuperoOggi, limitazioniDaNota, recuperoAttivo, rifiutiDalFlag, statoFlagSpento, dataRichiamo, flagDal, MAX_RIFIUTI, recuperoSport, sportBloccatoBook } from './RecuperoConti'
 import RecuperiPronoxPanel, { contiPerRecupero } from './RecuperiPronox'
 import RecuperiHunterbetPanel from './RecuperiHunterbet'
 import AvvisoHunterbet from './AvvisoHunterbet'
 import PagellaPronox from './PagellaPronox'
 import SessioneLivePanel from './SessioneLive'
 import Mantenimento10 from './Mantenimento10'
-import { pianoMantenimento } from '../../lib/mantenimento10'
+import { pianoMantenimento, mappaMovimenti } from '../../lib/mantenimento10'
 import ArchivioLucy from './ArchivioLucy'
 import RegoleMantenimento, { regolaMantPer, passiStakeMant } from './RegoleMantenimento'
 import AvvisoManuale from './AvvisoManuale' // 03/10/2026: testo scorrevole che apre il manuale
@@ -349,6 +349,8 @@ const [profStandby, setProfStandbyStato] = useState(true)
 PROF_STANDBY = profStandby
 // movimenti che non stanno in lucy_bet_confermate: slot segnate da "Oggi da fare" e sessioni live
 const [movimentiEsterni, setMovimentiEsterni] = useState(null)
+let mappaRecuperoCache = null
+const mappaRecupero = { get: id => (mappaRecuperoCache ||= mappaMovimenti(movimentiConti(), lucyOggi())).get(id) }
 useEffect(() => {
   const carica = async () => {
     try {
@@ -485,21 +487,32 @@ useEffect(() => {
   supabase.from('recupero_conti').upsert(mancanti, { onConflict: 'book_id,tipo', ignoreDuplicates: true }).select()
     .then(({ data }) => { if (data && data.length) setRecuperiConti(prev => [...prev, ...data.filter(d => !prev.some(r => r.id === d.id))]) })
 }, [books, recuperiConti])
-// 27/09/2026 — tetto ai recuperi attivi: quando c'è un posto libero entra da solo il primo della coda
-const promossiRef = React.useRef(new Set())
+// 27/12/2026 — recupero a mano: al terzo rifiuto il flag si spegne (richiamo dopo 90 giorni), e gli avvisi di recupero
+// rimasti aperti su conti col flag spento si chiudono (restano nello storico)
+const flagSpentiRef = React.useRef(new Set())
 useEffect(() => {
-  if (!books.length || !recuperiConti.length) return
+  if (!recuperiConti.length) return
   const oggiIso = new Date().toLocaleDateString('sv-SE')
-  const nuovi = daPromuovere(contiInRecupero(books, recuperiConti, getRecuperoProtocollo), getClasseBook)
-    .filter(it => !promossiRef.current.has(it.stato.id))
-  if (!nuovi.length) return
-  nuovi.forEach(it => promossiRef.current.add(it.stato.id))
-  supabase.from('recupero_conti').update({ attivo_dal: oggiIso }).in('id', nuovi.map(it => it.stato.id)).select()
-    .then(({ data, error }) => {
-      if (error) { setErrorMessage('Recupero: lancia recupero_attivi.sql (' + error.message + ')'); return }
-      if (data && data.length) setRecuperiConti(prev => prev.map(r => data.find(d => d.id === r.id) || r))
-    })
-}, [books, recuperiConti])
+  for (const r of recuperiConti) {
+    const marca = `${r.id}|${flagDal(r)}`
+    if (!flagDal(r) || rifiutiDalFlag(r) < MAX_RIFIUTI || flagSpentiRef.current.has(marca)) continue
+    flagSpentiRef.current.add(marca)
+    supabase.from('recupero_conti').update(statoFlagSpento(r, dataRichiamo(oggiIso))).eq('id', r.id).select().single()
+      .then(({ data, error }) => {
+        if (error) { setErrorMessage('Recupero: ' + error.message); return }
+        setRecuperiConti(prev => prev.map(x => x.id === data.id ? data : x))
+        const b = books.find(x => String(x.id) === String(r.book_id))
+        setMessage(`🔧 ${b ? `${b.nome} (${b.intestatario || '—'})` : 'Conto'}: ${MAX_RIFIUTI} rifiuti, recupero spento. Ti richiamo tra 90 giorni.`)
+      })
+  }
+  const daChiudere = (avvisiConti || []).filter(a => a.stato === 'aperto' && a.tipo === 'recupero' && String(a.chiave || '').startsWith('rec|')
+    && !['riprova_sport', 'riprova_max', 'richiamo'].includes(a.meta?.azione) && !flagSpentiRef.current.has('a' + a.id)
+    && !recuperiConti.some(r => String(r.book_id) === String(a.book_id) && r.tipo === a.meta?.flusso && recuperoAttivo({ stato: r })))
+  if (!daChiudere.length) return
+  daChiudere.forEach(a => flagSpentiRef.current.add('a' + a.id))
+  supabase.from('avvisi_conti').update({ stato: 'annullato', esito: 'recupero spento' }).in('id', daChiudere.map(a => a.id)).select()
+    .then(({ data }) => { if (data) setAvvisiConti(prev => (prev || []).map(x => data.find(d => d.id === x.id) || x)) })
+}, [books, recuperiConti, avvisiConti])
 const [showAgendaPopup, setShowAgendaPopup] = useState(false)
 const [agendaVista, setAgendaVista] = useState(false)
 const [agendaAperto, setAgendaAperto] = useState(null)
@@ -3750,14 +3763,16 @@ function riepilogoMantenimento60Lucy() {
 
 // 27/12/2026 — 10 slot al giorno. Entrano tutti i conti, tranne dormienti, chiusi, limitati (li segue il recupero),
 // clienti terminati e, se la profilazione è attiva, quelli in profilazione. I conti delle mirate li gestisce Sergio.
-function pianoMant10() {
-  const movimenti = [
+function movimentiConti() {
+  return [
     ...lucyConfermate.map(x => ({ id: x?.bookId, data: x?.data })),
     ...(fatteMirate || []).flatMap(f => (f.conti || []).map(id => ({ id, data: f.data }))),
     ...(movimentiEsterni || []),
   ]
+}
+function pianoMant10() {
   return pianoMantenimento({
-    books, movimenti, oggi: lucyOggi(),
+    books, movimenti: movimentiConti(), oggi: lucyOggi(),
     mirateIds: new Set((gruppiMirati || []).flatMap(g => (g.conti || []).map(String))),
     escludi: b => b.profilo_livello === 'dormiente' || /\bchius[oa]\b/i.test(String(b.note || '')) && !/chiuder\w*\s+e\s+riaprir/i.test(String(b.note || ''))
       || limitazioniDaNota(b.note).length > 0 || (!PROF_STANDBY && b.profilo_livello === 'attivo') || clienteTerminato(b.intestatario),
@@ -9250,7 +9265,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
           onError={setErrorMessage}
         />
       ))}
-      {conSezione({ nascosta: true, id: 'coda', titolo: '🔧 Coda dei recuperi', badge: '', colore: '#f87171', aperta: false }, (
+      {conSezione({ id: 'coda', titolo: '🔧 Recuperi', badge: '', colore: '#f87171', aperta: false }, (
         <RecuperoContiPanel
           books={books}
           recuperi={recuperiConti}
@@ -9259,6 +9274,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
           setAvvisi={setAvvisiConti}
           avvisi={avvisiConti}
           getClasseBook={getClasseBook}
+          ultimoMovimento={id => { const r = mappaRecupero.get(String(id)); return r ? (r.oggi ? lucyOggi() : r.prima) : '' }}
           getRecuperoProtocollo={getRecuperoProtocollo}
           onMessage={setMessage}
           onError={setErrorMessage}

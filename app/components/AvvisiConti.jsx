@@ -14,7 +14,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { supabase } from '../profit-tracker/supabaseClient'
 import { paroleChiave, motivoAssistenza, togliParola, aggiornaNotaBook, notaDaAttenzionare, pulisciNota, annullaAvvisiFlusso, aggiungiParola, soloParoleChiave, testoExtra, improntaNota, scadenzaNota } from './noteConti'
 import { pianoAvvisi, LIMITE_AVVISI_GIORNO } from './pianoAvvisi' // 03/10/2026: un avviso al giorno
-import { contiInRecupero, avvisiRecupero, avvisiRiprovaSport, nonScommetteDaNota, togliNonScommette, maxEuroDaNota, togliMaxEuro, limitazioniDaNota, registraEsitoRecupero, MAX_RECUPERI_ATTIVI, recuperoSport } from './RecuperoConti'
+import { contiInRecupero, avvisiRecuperoConArretrati, avvisiRichiamo, avvisiRiprovaSport, nonScommetteDaNota, togliNonScommette, maxEuroDaNota, togliMaxEuro, limitazioniDaNota, registraEsitoRecupero, recuperoSport } from './RecuperoConti'
 
 // ─── PARAMETRI ──────────────────────────────────────────────────────
 export const RIAPERTURE_SETTIMANA = 2      // chiudere e riaprire: massimo 2 conti a settimana
@@ -191,9 +191,10 @@ export default function AvvisiContiPanel({ books, setBooks, avvisi, setAvvisi, r
 
     // recupero conti limitati
     for (const it of contiInRecupero(books, recuperi, getRecuperoProtocollo))
-      for (const r of avvisiRecupero(it, oggi)) aggiungi({ ...r, book_id: it.book.id })
+      for (const r of avvisiRecuperoConArretrati(it, oggi)) aggiungi({ ...r, book_id: it.book.id })
     // 16/10/2026: "LIMITATO SPORT NON SCOMMETTE" → ogni 60 giorni "riprova a scommettere"
     for (const r of avvisiRiprovaSport(books, recuperi, oggi)) aggiungi(r)
+    for (const r of avvisiRichiamo(books, recuperi, oggi)) aggiungi(r)
 
     const conFlusso = (f) => books.filter(b => paroleChiave(b.note).includes(f) && !apertoPer(f, b.id))
 
@@ -228,9 +229,6 @@ export default function AvvisiContiPanel({ books, setBooks, avvisi, setAvvisi, r
     // Annullo automatico SOLO per lo sport bloccato per sempre (il pulsante 🚫 ha già chiesto la conferma).
     // Una parola chiave tolta a mano dalla nota NON annulla niente: l'avviso va tra quelli da confermare.
     const daAnnullare = aperti.filter(a => a.meta?.flusso === 'sport' && a.book_id && bookDi(a.book_id)?.sport_bloccato)
-    // …e per i recuperi rimasti in CODA (tetto ai recuperi attivi): le loro azioni non vanno fatte finché non tornano attivi
-    // (solo quando i posti attivi sono pieni: altrimenti la promozione è ancora in corso e il conto potrebbe entrare)
-    const postiPieni = (recuperi || []).filter(x => x.attivo_dal).length >= MAX_RECUPERI_ATTIVI
     // …e per gli avvisi "riprova a scommettere" quando la frase "non scommette" non c'è più nella nota (o lo sport è bloccato per sempre)
     for (const a of aperti) {
       if (a.meta?.azione !== 'riprova_sport' && a.meta?.azione !== 'riprova_max') continue
@@ -238,13 +236,6 @@ export default function AvvisiContiPanel({ books, setBooks, avvisi, setAvvisi, r
       if (!b) continue
       const ancora = a.meta.azione === 'riprova_sport' ? nonScommetteDaNota(b.note) : (maxEuroDaNota(b.note) != null && !nonScommetteDaNota(b.note))
       if (b.sport_bloccato || !ancora) daAnnullare.push(a)
-    }
-    for (const a of aperti) {
-      if (a.tipo !== 'recupero' || daAnnullare.includes(a) || (a.meta?.azione === 'riprova_sport' || a.meta?.azione === 'riprova_max')) continue   // riprova_*: il conto non è tra i recuperi attivi per costruzione
-      const rr = (recuperi || []).find(x => String(x.book_id) === String(a.book_id) && x.tipo === a.meta?.flusso)
-      if (!postiPieni && !rr?.in_attesa_manuale) continue
-      const r = (recuperi || []).find(x => String(x.book_id) === String(a.book_id) && x.tipo === a.meta?.flusso)
-      if (r && !r.attivo_dal) daAnnullare.push(a)
     }
     if (daAnnullare.length) {
       supabase.from('avvisi_conti').update({ stato: 'annullato', esito: 'parola chiave tolta dalla nota' }).in('id', daAnnullare.map(a => a.id)).select()
