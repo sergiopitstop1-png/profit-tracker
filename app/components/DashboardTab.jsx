@@ -118,6 +118,7 @@ export default function DashboardTab({
   onPromemoriaNuoviBookFatto,
   onPagaRoyaltyMensile,
   chatDaSentire = [],
+  recuperiOggi = [],     // 28/12/2026: tutte le operazioni di recupero di oggi
   azioniRosse = [],      // 28/10/2026: azione di Profiliamo e profilazioni mirate, con Apri / Salta
   onApriChat,
   onEliminaMemo = null,  // 09/11/2026: tastino per cancellare dal pannello rosso le memo che arrivano dalla pagina Memo
@@ -224,6 +225,7 @@ export default function DashboardTab({
           royaltyMensili.length === 0 &&
           !promemoriaNuoviBook &&
           !(chatDaSentire || []).length &&
+          !(recuperiOggi || []).length &&
           !(azioniRosse || []).length &&
           !(accantonamentiScadenze || []).length
         ) return null
@@ -352,6 +354,15 @@ export default function DashboardTab({
                     {String(ch.id).startsWith('sc-') ? '👉 Vai all\'avviso' : '📝 Annota esito'}
                   </button>
                 )}
+              </div>
+            ))}
+
+            {(recuperiOggi || []).map(r => (
+              <div key={'rec-' + r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', color: r.ritardo > 0 ? '#ff4444' : '#fdba74' }}>
+                <span>🔧 [RECUPERO] {r.chi.toUpperCase()} — {r.titolo}{r.ritardo > 0 ? ` — IN RITARDO DI ${r.ritardo} GIORN${r.ritardo === 1 ? 'O' : 'I'}` : ' — DA FARE OGGI'}</span>
+                <button onClick={r.fatto || r.apri} style={{ padding: '2px 10px', borderRadius: 8, border: `1px solid ${r.fatto ? 'rgba(34,197,94,0.6)' : 'rgba(253,186,116,0.6)'}`, background: r.fatto ? 'rgba(34,197,94,0.15)' : 'rgba(253,186,116,0.15)', color: r.fatto ? '#86efac' : '#fdba74', fontWeight: 800, fontSize: 12, cursor: 'pointer', lineHeight: 1.6 }}>
+                  {r.fatto ? '✅ Fatto' : r.etichettaApri}
+                </button>
               </div>
             ))}
 

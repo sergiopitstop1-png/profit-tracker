@@ -98,6 +98,9 @@ const btn = (c) => ({ padding: '5px 10px', borderRadius: 8, border: `1px solid $
 // Esclusi: le azioni che colloca Lucy negli incroci (recupero sport, operazioni spot su book sport)
 // e gli avvisi "orfani" (parola chiave tolta dalla nota, da confermare a parte).
 // ════════════════════════════════════════════════════════════════════
+// 28/12/2026 (Sergio): le operazioni di recupero escono TUTTE, fuori dal limite di un avviso al giorno
+export const eAvvisoRecupero = (a) => a.tipo === 'recupero' && String(a.chiave || '').startsWith('rec|')
+
 export function pianoDelGiorno({ avvisi, books, lucyColloca, oggi = new Date().toLocaleDateString('sv-SE') }) {
   const bookDi = (id) => (books || []).find(b => String(b.id) === String(id)) || null
   const libriDi = (a) => (a.book_id ? [a.book_id] : (a.meta?.book_ids || [])).map(bookDi).filter(Boolean)
@@ -116,11 +119,14 @@ export function pianoDelGiorno({ avvisi, books, lucyColloca, oggi = new Date().t
   }
   const piu = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE') }
   const dataEff = (a) => { const sc = scadenzaDi(a); const lim = sc ? piu(sc, -2) : null; return lim && lim < a.data_prevista ? (lim < oggi ? oggi : lim) : a.data_prevista }
-  const candidati = (avvisi || []).filter(a => a.stato === 'aperto' && a.data_prevista && dataEff(a) <= oggi && !orfano(a) && !perLucy(a))
+  const dovuti = (avvisi || []).filter(a => a.stato === 'aperto' && a.data_prevista && dataEff(a) <= oggi && !orfano(a) && !perLucy(a))
+  const candidati = dovuti.filter(a => !eAvvisoRecupero(a))
+  const recuperi = dovuti.filter(eAvvisoRecupero).sort((x, y) => String(x.data_prevista).localeCompare(String(y.data_prevista)) || Number(x.id || 0) - Number(y.id || 0))
   // 24/10/2026 (Sergio): un avviso RIMANDATO oggi vale come l'avviso del giorno: finché non decide lui (aprendo la coda) non ne propone altri
-  const rimandatiOggi = (avvisi || []).filter(a => a.stato === 'aperto' && a.meta?.rimandato_il === oggi && !perLucy(a)).length
-  const fattiOggi = (avvisi || []).filter(a => a.stato === 'fatto' && a.fatto_il === oggi && !perLucy(a)).length + rimandatiOggi
-  return { ...pianoAvvisi({ candidati, oggi, scadenzaDi, fattiOggi, limite: LIMITE_AVVISI_GIORNO }), scadenzaDi, rimandatiOggi }
+  const rimandatiOggi = (avvisi || []).filter(a => a.stato === 'aperto' && a.meta?.rimandato_il === oggi && !perLucy(a) && !eAvvisoRecupero(a)).length
+  const fattiOggi = (avvisi || []).filter(a => a.stato === 'fatto' && a.fatto_il === oggi && !perLucy(a) && !eAvvisoRecupero(a)).length + rimandatiOggi
+  const piano = pianoAvvisi({ candidati, oggi, scadenzaDi, fattiOggi, limite: LIMITE_AVVISI_GIORNO })
+  return { ...piano, oggi: [...piano.oggi, ...recuperi], scadenzaDi, rimandatiOggi }
 }
 
 export default function AvvisiContiPanel({ books, setBooks, avvisi, setAvvisi, recuperi, setRecuperi, getRecuperoProtocollo, lucyColloca, onMessage, onError }) {
@@ -676,7 +682,7 @@ export default function AvvisiContiPanel({ books, setBooks, avvisi, setAvvisi, r
               </div>
             )}
             {aLucy.length > 0 && <div style={{ fontSize: 12, color: '#7dd3fc', background: 'rgba(14,165,233,0.08)', border: '1px solid rgba(14,165,233,0.3)', borderRadius: 10, padding: '6px 10px' }}>🎯 {new Set(aLucy.map(a => a.book_id)).size} recuperi sport in coda a Lucy{(() => { const v = aLucy.reduce((m, a) => a.data_prevista < m ? a.data_prevista : m, oggi); const g = diffGiorni(v, oggi); return g > 0 ? ` · il più vecchio aspetta da ${g} gg` : '' })()}. Li colloca lei negli incroci, prima quelli di oggi e poi i rimasti indietro; si chiudono da soli quando confermi la bet.</div>}
-            <div style={{ fontSize: 11, color: '#64748b' }}>Regola: {piano.limite} avviso al giorno · prima chi ha una scadenza, poi il più vecchio. Gli altri aspettano in coda: se hai tempo, aprila e anticipane qualcuno.</div>
+            <div style={{ fontSize: 11, color: '#64748b' }}>Recuperi: escono tutti. Altri avvisi: {piano.limite} al giorno · prima chi ha una scadenza, poi il più vecchio. Gli altri aspettano in coda: se hai tempo, aprila e anticipane qualcuno.</div>
             {piano.oggi.length === 0 && <div style={{ fontSize: 12, color: piano.fattiOggi >= piano.limite ? '#86efac' : '#64748b' }}>{piano.fattiOggi >= piano.limite ? `${piano.rimandatiOggi > 0 && piano.fattiOggi === piano.rimandatiOggi ? '⏭ Per oggi hai rimandato l\'avviso del giorno: non ne propongo altri.' : '✅ Per oggi hai fatto l\'avviso del giorno.'}${piano.coda.length ? ` Il prossimo è previsto il ${dataIt(piano.coda[0].giorno)}.` : ''}` : 'Nessun avviso da gestire oggi.'}</div>}
             {Object.entries(perFlusso).map(([tipo, lista]) => (
               <div key={tipo}>

@@ -14,7 +14,7 @@ import { RisparmiCard, calcolaRisparmi, maturaInteressi, normalizza as normalizz
 import SlotConsigliate, { PulsanteSlot, parlaDiSlot, ListaSlotUnica } from './SlotConsigliate'
 import ProfiliamoOggi from './ProfiliamoOggi'
 import { LIVELLI_FEDELTA, FEDELTA_FINE_PROGRAMMA, pianoFedeltaSettimanale } from './livelliFedelta'   // 03/11/2026: livelli Argento/Oro (Premium Club, Gold Club)
-import RecuperoContiPanel, { contiInRecupero, azioniRecuperoOggi, limitazioniDaNota, recuperoAttivo, rifiutiDalFlag, statoFlagSpento, dataRichiamo, flagDal, MAX_RIFIUTI, recuperoSport, sportBloccatoBook } from './RecuperoConti'
+import RecuperoContiPanel, { contiInRecupero, azioniRecuperoOggi, limitazioniDaNota, recuperoAttivo, rifiutiDalFlag, statoFlagSpento, dataRichiamo, flagDal, MAX_RIFIUTI, recuperoSport, sportBloccatoBook, avvisiRecuperoConArretrati, avvisiRichiamo, avvisiRiprovaSport } from './RecuperoConti'
 import RecuperiPronoxPanel, { contiPerRecupero } from './RecuperiPronox'
 import RecuperiHunterbetPanel from './RecuperiHunterbet'
 import AvvisoHunterbet from './AvvisoHunterbet'
@@ -27,7 +27,7 @@ import RegoleMantenimento, { regolaMantPer, passiStakeMant } from './RegoleMante
 import AvvisoManuale from './AvvisoManuale' // 03/10/2026: testo scorrevole che apre il manuale
 import { scadenzaNota } from './noteConti' // 03/10/2026: scadenze scritte nelle note ("ENTRO 27/10")
 import { pianoAvvisi } from './pianoAvvisi' // 03/10/2026: un avviso al giorno
-import AvvisiContiPanel, { pianoDelGiorno } from './AvvisiConti'
+import AvvisiContiPanel, { pianoDelGiorno, eAvvisoRecupero } from './AvvisiConti'
 import LucyAvvisoMail from './LucyAvvisoMail'   // 07/10/2026: avviso sottile nuove opportunità / bonus accreditati
 import PromoBonusPanel, { PromoScadenze } from './PromoBonus'   // 05/10/2026: tab Promo + striscia scadenze
 import SelectCercabile from './SelectCercabile'   // 30/10/2026: menu wallet/book con ricerca mentre scrivi
@@ -562,6 +562,25 @@ useEffect(() => {
   supabase.from('avvisi_conti').update({ stato: 'annullato', esito: 'recupero spento' }).in('id', daChiudere.map(a => a.id)).select()
     .then(({ data }) => { if (data) setAvvisiConti(prev => (prev || []).map(x => data.find(d => d.id === x.id) || x)) })
 }, [books, recuperiConti, avvisiConti])
+// 28/12/2026: gli avvisi di recupero si creano appena i dati sono caricati, anche senza aprire la scheda Profilazione
+const recCreatiRef = useRef(new Set())
+useEffect(() => {
+  if (!books.length || !Array.isArray(avvisiConti) || (movimentiEsterni === null && lucySync?.stato !== 'errore')) return
+  const oggi = lucyOggi()
+  const righe = []
+  for (const it of contiInRecupero(books, recuperiConti, getRecuperoProtocollo))
+    for (const r of avvisiRecuperoConArretrati(it, oggi)) righe.push({ ...r, book_id: it.book.id })
+  righe.push(...avvisiRiprovaSport(books, recuperiConti, oggi), ...avvisiRichiamo(books, recuperiConti, oggi))
+  const nuove = righe.filter(r => !recCreatiRef.current.has(r.chiave) && !avvisiConti.some(a => a.chiave === r.chiave))
+  if (!nuove.length) return
+  nuove.forEach(r => recCreatiRef.current.add(r.chiave))
+  const payload = nuove.map(r => ({ chiave: r.chiave, tipo: r.tipo, book_id: r.book_id != null ? String(r.book_id) : null, titolo: r.titolo, sottotitolo: r.sottotitolo || null, data_prevista: r.data_prevista || oggi, stato: 'aperto', meta: r.meta || {} }))
+  supabase.from('avvisi_conti').upsert(payload, { onConflict: 'user_id,chiave', ignoreDuplicates: true }).select()
+    .then(({ data, error }) => {
+      if (error) { setErrorMessage('Errore avvisi recupero: ' + error.message); return }
+      if (data && data.length) setAvvisiConti(prev => [...(prev || []), ...data.filter(d => !(prev || []).some(p => p.id === d.id))])
+    })
+}, [books, recuperiConti, avvisiConti, movimentiEsterni, lucySync])
 const [showAgendaPopup, setShowAgendaPopup] = useState(false)
 const [agendaVista, setAgendaVista] = useState(false)
 const [agendaAperto, setAgendaAperto] = useState(null)
@@ -4125,9 +4144,34 @@ function chatDaSentireOggi(avvisi) {
     const chi = b ? `${b.nome} · ${b.intestatario || '—'}` : (a.meta?.intestatario || '')
     const etichetta = eChat(a) ? '📞 [CHAT]' : sc ? '⏰ [SCADENZA]' : '📌 [AVVISO DEL GIORNO]'
     const testoData = sc ? (gg < 0 ? `SCADUTA DA ${-gg} GIORN${gg === -1 ? 'O' : 'I'}` : gg === 0 ? 'SCADE OGGI' : `SCADE IL ${sc.split('-').reverse().join('/')} (TRA ${gg} GIORN${gg === 1 ? 'O' : 'I'})`) : null
-    return { id: eChat(a) ? a.id : 'sc-' + a.id, etichetta, titolo: a.titolo, chi, ritardo, testoData }
+    return { id: eChat(a) ? a.id : 'sc-' + a.id, recupero: eAvvisoRecupero(a), etichetta, titolo: a.titolo, chi, ritardo, testoData }
   })
 }
+// recuperi di oggi per il riquadro rosso della Dashboard
+function recuperiRossiOggi() {
+  const oggi = lucyOggi()
+  return avvisiDaFareOggi().filter(eAvvisoRecupero).map(a => {
+    const b = books.find(x => String(x.id) === String(a.book_id))
+    const azione = a.meta?.azione
+    return {
+      id: a.id,
+      chi: b ? `${b.nome} · ${b.intestatario || '—'}` : '',
+      titolo: a.titolo,
+      ritardo: Math.max(0, Math.round((new Date(oggi + 'T00:00:00') - new Date(a.data_prevista + 'T00:00:00')) / 86400000)),
+      // le operazioni semplici si chiudono da qui; quelle con un esito (chat, verifiche) negli Avvisi
+      fatto: azione === 'periodica' ? () => segnaRecuperoFatto(a, b) : null,
+      apri: azione === 'periodica' ? null : () => apriSezioneProfilazione(azione === 'richiamo' ? 'coda' : 'avvisi'),
+      etichettaApri: azione === 'richiamo' ? '👉 Vai ai Recuperi' : '📝 Annota esito',
+    }
+  })
+}
+async function segnaRecuperoFatto(a, b) {
+  if (!window.confirm(`Confermi di aver fatto:\n${a.titolo}\n${b ? `${b.nome} – ${b.intestatario || '—'}` : ''}`)) return
+  const { data, error } = await supabase.from('avvisi_conti').update({ stato: 'fatto', fatto_il: lucyOggi(), esito: 'fatto' }).eq('id', a.id).select().single()
+  if (error) { setErrorMessage('Errore avvisi: ' + error.message); return }
+  setAvvisiConti(prev => (prev || []).map(x => x.id === data.id ? data : x))
+}
+
 function contaOggiProfilazione(nAgenda = 0) {
   const lista = avvisiDaFareOggi()
   const chat = lista.filter(eChat).length
@@ -8881,7 +8925,8 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
             accantonamentiScadenze={accantonamentiScadenze}
             onPagaAccantonamento={toggleAccantonamentoPagato}
             promemoriaNuoviBook={promemoriaNuoviBook}
-            chatDaSentire={chatDaSentireOggi()}
+            chatDaSentire={chatDaSentireOggi().filter(c => !c.recupero)}
+            recuperiOggi={recuperiRossiOggi()}
             azioniRosse={azioniRosseOggi()}
             onApriChat={() => apriSezioneProfilazione('avvisi')}
             onEliminaMemo={deleteMemoFutureNote}
