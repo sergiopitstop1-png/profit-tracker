@@ -562,25 +562,6 @@ useEffect(() => {
   supabase.from('avvisi_conti').update({ stato: 'annullato', esito: 'recupero spento' }).in('id', daChiudere.map(a => a.id)).select()
     .then(({ data }) => { if (data) setAvvisiConti(prev => (prev || []).map(x => data.find(d => d.id === x.id) || x)) })
 }, [books, recuperiConti, avvisiConti])
-// 28/12/2026: gli avvisi di recupero si creano appena i dati sono caricati, anche senza aprire la scheda Profilazione
-const recCreatiRef = useRef(new Set())
-useEffect(() => {
-  if (!books.length || !Array.isArray(avvisiConti) || (movimentiEsterni === null && lucySync?.stato !== 'errore')) return
-  const oggi = lucyOggi()
-  const righe = []
-  for (const it of contiInRecupero(books, recuperiConti, getRecuperoProtocollo))
-    for (const r of avvisiRecuperoConArretrati(it, oggi)) righe.push({ ...r, book_id: it.book.id })
-  righe.push(...avvisiRiprovaSport(books, recuperiConti, oggi), ...avvisiRichiamo(books, recuperiConti, oggi))
-  const nuove = righe.filter(r => !recCreatiRef.current.has(r.chiave) && !avvisiConti.some(a => a.chiave === r.chiave))
-  if (!nuove.length) return
-  nuove.forEach(r => recCreatiRef.current.add(r.chiave))
-  const payload = nuove.map(r => ({ chiave: r.chiave, tipo: r.tipo, book_id: r.book_id != null ? String(r.book_id) : null, titolo: r.titolo, sottotitolo: r.sottotitolo || null, data_prevista: r.data_prevista || oggi, stato: 'aperto', meta: r.meta || {} }))
-  supabase.from('avvisi_conti').upsert(payload, { onConflict: 'user_id,chiave', ignoreDuplicates: true }).select()
-    .then(({ data, error }) => {
-      if (error) { setErrorMessage('Errore avvisi recupero: ' + error.message); return }
-      if (data && data.length) setAvvisiConti(prev => [...(prev || []), ...data.filter(d => !(prev || []).some(p => p.id === d.id))])
-    })
-}, [books, recuperiConti, avvisiConti, movimentiEsterni, lucySync])
 const [showAgendaPopup, setShowAgendaPopup] = useState(false)
 const [agendaVista, setAgendaVista] = useState(false)
 const [agendaAperto, setAgendaAperto] = useState(null)
@@ -608,6 +589,25 @@ const [lucyOddsCacheInfo, setLucyOddsCacheInfo] = useState(null)
 const [lucyPronoxDiag, setLucyPronoxDiag] = useState(null)
 const [lucyForzaQuote, setLucyForzaQuote] = useState(false)
 const [lucySync, setLucySync] = useState({ stato: 'init', msg: '' })
+// 28/12/2026: gli avvisi di recupero si creano appena i dati sono caricati, anche senza aprire la scheda Profilazione
+const recCreatiRef = useRef(new Set())
+useEffect(() => {
+  if (!books.length || !Array.isArray(avvisiConti) || (movimentiEsterni === null && lucySync?.stato !== 'errore')) return
+  const oggi = lucyOggi()
+  const righe = []
+  for (const it of contiInRecupero(books, recuperiConti, getRecuperoProtocollo))
+    for (const r of avvisiRecuperoConArretrati(it, oggi)) righe.push({ ...r, book_id: it.book.id })
+  righe.push(...avvisiRiprovaSport(books, recuperiConti, oggi), ...avvisiRichiamo(books, recuperiConti, oggi))
+  const nuove = righe.filter(r => !recCreatiRef.current.has(r.chiave) && !avvisiConti.some(a => a.chiave === r.chiave))
+  if (!nuove.length) return
+  nuove.forEach(r => recCreatiRef.current.add(r.chiave))
+  const payload = nuove.map(r => ({ chiave: r.chiave, tipo: r.tipo, book_id: r.book_id != null ? String(r.book_id) : null, titolo: r.titolo, sottotitolo: r.sottotitolo || null, data_prevista: r.data_prevista || oggi, stato: 'aperto', meta: r.meta || {} }))
+  supabase.from('avvisi_conti').upsert(payload, { onConflict: 'user_id,chiave', ignoreDuplicates: true }).select()
+    .then(({ data, error }) => {
+      if (error) { setErrorMessage('Errore avvisi recupero: ' + error.message); return }
+      if (data && data.length) setAvvisiConti(prev => [...(prev || []), ...data.filter(d => !(prev || []).some(p => p.id === d.id))])
+    })
+}, [books, recuperiConti, avvisiConti, movimentiEsterni, lucySync])
 const [lucyRecuperi, setLucyRecuperi] = useState([])
 const [lucyQuoteManuali, setLucyQuoteManuali] = useState({})
 const [lucyTabFiltro, setLucyTabFiltro] = useState('tutte')
