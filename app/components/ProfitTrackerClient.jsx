@@ -4124,7 +4124,10 @@ const recuperoSportLucy = (a) => a.tipo === 'recupero' && a.meta?.azione === 'pe
 // 27/12/2026 (Sergio): Lucy non fa più incroci, i recuperi sport li gestisce lui → restano tutti in plancia
 const lucyCollocaConto = () => false
 // in standby non si mostrano gli avvisi 🎯 delle bet di profilazione non fatte (restano salvati)
-const avvisiVisibili = () => PROF_STANDBY ? (avvisiConti || []).filter(a => !(a.tipo === 'lucy' && a.meta?.origine === 'lucy')) : (avvisiConti || [])
+// 28/12/2026: i "riprova" (dalle note) già creati restano nascosti finché il conto non ha la spunta in Recuperi
+const riprovaSenzaSpunta = (a) => a.stato === 'aperto' && ['riprova_sport', 'riprova_max'].includes(a.meta?.azione)
+  && !recuperiConti.some(r => String(r.book_id) === String(a.book_id) && r.tipo === 'sport' && recuperoAttivo({ stato: r }))
+const avvisiVisibili = () => (avvisiConti || []).filter(a => !riprovaSenzaSpunta(a) && !(PROF_STANDBY && a.tipo === 'lucy' && a.meta?.origine === 'lucy'))
 function pianoAvvisiOggi(avvisi = avvisiVisibili()) {
   return pianoDelGiorno({ avvisi, books, lucyColloca: lucyCollocaConto, oggi: lucyOggi() })
 }

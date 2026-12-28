@@ -267,6 +267,7 @@ export function avvisiRiprovaSport(books, recuperi, oggi = oggiISO()) {
     const stato = (recuperi || []).find(r => String(r.book_id) === String(book.id) && r.tipo === 'sport')
     const inizio0 = stato?.iniziato
     if (!inizio0) continue   // la riga del recupero la crea il client appena vede la nota
+    if (!flagDal(stato)) continue   // 28/12/2026 (Sergio): senza spunta nessun avviso di recupero
     const inizio = inizio0 < AZZERAMENTO_RECUPERO ? AZZERAMENTO_RECUPERO : inizio0
     const n = Math.floor(diffGiorni(inizio, oggi) / GIORNI_RIPROVA_SPORT)
     if (n < 1) continue
@@ -285,7 +286,7 @@ export function avvisiRiprovaSport(books, recuperi, oggi = oggiISO()) {
     if (mx == null) continue
     const stato = (recuperi || []).find(r => String(r.book_id) === String(book.id) && r.tipo === 'sport')
     const inizio0 = stato?.iniziato
-    if (!inizio0) continue
+    if (!inizio0 || !flagDal(stato)) continue
     const inizio = inizio0 < AZZERAMENTO_RECUPERO ? AZZERAMENTO_RECUPERO : inizio0
     const n = Math.floor(diffGiorni(inizio, oggi) / GIORNI_RIPROVA_SPORT)
     if (n < 1) continue
