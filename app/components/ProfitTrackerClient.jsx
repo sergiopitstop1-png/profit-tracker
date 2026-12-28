@@ -14,7 +14,7 @@ import { RisparmiCard, calcolaRisparmi, maturaInteressi, normalizza as normalizz
 import SlotConsigliate, { PulsanteSlot, parlaDiSlot, ListaSlotUnica } from './SlotConsigliate'
 import ProfiliamoOggi from './ProfiliamoOggi'
 import { LIVELLI_FEDELTA, FEDELTA_FINE_PROGRAMMA, pianoFedeltaSettimanale } from './livelliFedelta'   // 03/11/2026: livelli Argento/Oro (Premium Club, Gold Club)
-import RecuperoContiPanel, { contiInRecupero, azioniRecuperoOggi, limitazioniDaNota, recuperoAttivo, rifiutiDalFlag, statoFlagSpento, dataRichiamo, flagDal, MAX_RIFIUTI, recuperoSport, sportBloccatoBook, avvisiRecuperoConArretrati, avvisiRichiamo, avvisiRiprovaSport } from './RecuperoConti'
+import RecuperoContiPanel, { contiInRecupero, azioniRecuperoOggi, limitazioniDaNota, recuperoAttivo, rifiutiDalFlag, statoFlagSpento, dataRichiamo, flagDal, MAX_RIFIUTI, recuperoSport, sportBloccatoBook, avvisiRecuperoConArretrati, avvisiRichiamo, avvisiRiprovaSport, avvisiRiapri, segnaRiaperto, daChiudereERiaprire } from './RecuperoConti'
 import RecuperiPronoxPanel, { contiPerRecupero } from './RecuperiPronox'
 import RecuperiHunterbetPanel from './RecuperiHunterbet'
 import AvvisoHunterbet from './AvvisoHunterbet'
@@ -555,7 +555,7 @@ useEffect(() => {
       })
   }
   const daChiudere = (avvisiConti || []).filter(a => a.stato === 'aperto' && a.tipo === 'recupero' && String(a.chiave || '').startsWith('rec|')
-    && !['riprova_sport', 'riprova_max', 'richiamo'].includes(a.meta?.azione) && !flagSpentiRef.current.has('a' + a.id)
+    && !['riprova_sport', 'riprova_max', 'richiamo', 'riapri'].includes(a.meta?.azione) && !flagSpentiRef.current.has('a' + a.id)
     && !recuperiConti.some(r => String(r.book_id) === String(a.book_id) && r.tipo === a.meta?.flusso && recuperoAttivo({ stato: r })))
   if (!daChiudere.length) return
   daChiudere.forEach(a => flagSpentiRef.current.add('a' + a.id))
@@ -597,7 +597,7 @@ useEffect(() => {
   const righe = []
   for (const it of contiInRecupero(books, recuperiConti, getRecuperoProtocollo))
     for (const r of avvisiRecuperoConArretrati(it, oggi)) righe.push({ ...r, book_id: it.book.id })
-  righe.push(...avvisiRiprovaSport(books, recuperiConti, oggi), ...avvisiRichiamo(books, recuperiConti, oggi))
+  righe.push(...avvisiRiprovaSport(books, recuperiConti, oggi), ...avvisiRichiamo(books, recuperiConti, oggi), ...avvisiRiapri(books, recuperiConti, oggi))
   const nuove = righe.filter(r => !recCreatiRef.current.has(r.chiave) && !avvisiConti.some(a => a.chiave === r.chiave))
   if (!nuove.length) return
   nuove.forEach(r => recCreatiRef.current.add(r.chiave))
@@ -3843,7 +3843,7 @@ function pianoMant10() {
     books, movimenti: movimentiConti(), oggi: lucyOggi(),
     mirateIds: new Set((gruppiMirati || []).flatMap(g => (g.conti || []).map(String))),
     escludi: b => b.profilo_livello === 'dormiente' || /\bchius[oa]\b/i.test(String(b.note || '')) && !/chiuder\w*\s+e\s+riaprir/i.test(String(b.note || ''))
-      || recuperiConti.some(r => String(r.book_id) === String(b.id) && recuperoAttivo({ stato: r }) && limitazioniDaNota(b.note).includes(r.tipo)) || (!PROF_STANDBY && b.profilo_livello === 'attivo') || clienteTerminato(b.intestatario),
+      || recuperiConti.some(r => String(r.book_id) === String(b.id) && recuperoAttivo({ stato: r }) && limitazioniDaNota(b.note).includes(r.tipo)) || daChiudereERiaprire(b) || (!PROF_STANDBY && b.profilo_livello === 'attivo') || clienteTerminato(b.intestatario),
   })
 }
 
@@ -4162,8 +4162,8 @@ function recuperiRossiOggi() {
       titolo: a.titolo,
       ritardo: Math.max(0, Math.round((new Date(oggi + 'T00:00:00') - new Date(a.data_prevista + 'T00:00:00')) / 86400000)),
       // le operazioni semplici si chiudono da qui; quelle con un esito (chat, verifiche) negli Avvisi
-      fatto: azione === 'periodica' ? () => segnaRecuperoFatto(a, b) : null,
-      apri: azione === 'periodica' ? null : () => apriSezioneProfilazione(azione === 'richiamo' ? 'coda' : 'avvisi'),
+      fatto: azione === 'periodica' || (azione === 'riapri' && b) ? () => segnaRecuperoFatto(a, b) : null,
+      apri: azione === 'periodica' || azione === 'riapri' ? null : () => apriSezioneProfilazione(azione === 'richiamo' ? 'coda' : 'avvisi'),
       etichettaApri: azione === 'richiamo' ? '👉 Vai ai Recuperi' : '📝 Annota esito',
     }
   })
@@ -4173,6 +4173,10 @@ async function segnaRecuperoFatto(a, b) {
   const { data, error } = await supabase.from('avvisi_conti').update({ stato: 'fatto', fatto_il: lucyOggi(), esito: 'fatto' }).eq('id', a.id).select().single()
   if (error) { setErrorMessage('Errore avvisi: ' + error.message); return }
   setAvvisiConti(prev => (prev || []).map(x => x.id === data.id ? data : x))
+  if (a.meta?.azione === 'riapri' && b) {
+    try { await segnaRiaperto(b, recuperiConti.find(r => String(r.book_id) === String(b.id) && r.tipo === 'bonus'), { setBooks, setRecuperi: setRecuperiConti, setAvvisi: setAvvisiConti }) }
+    catch (e) { setErrorMessage('Errore: ' + e.message) }
+  }
 }
 
 function contaOggiProfilazione(nAgenda = 0) {

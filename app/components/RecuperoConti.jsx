@@ -109,6 +109,33 @@ export function contiInRecupero(books, recuperi, getRecuperoProtocollo) {
   return out.sort((a, b) => (a.book.nome || '').localeCompare(b.book.nome || '') || (a.book.intestatario || '').localeCompare(b.book.intestatario || ''))
 }
 
+// 28/12/2026 (Sergio): gruppo Lottomatica limitato bonus → non si recupera: si chiude e si riapre dopo 100 giorni
+export const GIORNI_RIAPERTURA = 100
+export const daChiudereERiaprire = (book, tipo = 'bonus') => tipo === 'bonus' && /lottomatica|goldbet|planetwin/.test(String(book?.nome || '').toLowerCase().replace(/[^a-z0-9]/g, '')) && limitazioniDaNota(book?.note).includes('bonus')
+export const riapriDal = (stato) => { const c = stato?.passi_fatti?.chiuso; if (!c) return null; const d = new Date(c + 'T12:00:00'); d.setDate(d.getDate() + GIORNI_RIAPERTURA); return d.toLocaleDateString('sv-SE') }
+export function avvisiRiapri(books, recuperi, oggi = oggiISO()) {
+  const out = []
+  for (const r of recuperi || []) {
+    const d = riapriDal(r)
+    if (!d || d > oggi) continue
+    const book = (books || []).find(b => String(b.id) === String(r.book_id))
+    if (!book || !daChiudereERiaprire(book, r.tipo)) continue
+    out.push({ chiave: `rec|${book.id}|${r.tipo}|riapri|${r.passi_fatti.chiuso}`, tipo: 'recupero', book_id: book.id, data_prevista: d, titolo: `Riapri il conto (chiuso il ${r.passi_fatti.chiuso.split('-').reverse().join('/')})`, sottotitolo: '🔁 Chiudi e riapri', meta: { flusso: r.tipo, book_id: String(book.id), azione: 'riapri' } })
+  }
+  return out
+}
+// conto riaperto: "limitato bonus" esce dalla nota e il conto torna nel mantenimento
+export async function segnaRiaperto(book, stato, { setBooks, setRecuperi, setAvvisi }) {
+  const oggi = new Date().toLocaleDateString('sv-SE')
+  await aggiornaNotaBook(book, togliParola(book.note, 'bonus'), `conto riaperto il ${oggi.split('-').reverse().join('/')}`, setBooks)
+  await annullaAvvisiFlusso(book.id, 'bonus', 'conto riaperto', setAvvisi)
+  await registraEsitoRecupero(book, 'bonus', stato, 'recuperato')
+  if (stato) {
+    await supabase.from('recupero_conti').delete().eq('id', stato.id)
+    setRecuperi(prev => prev.filter(r => r.id !== stato.id))
+  }
+}
+
 export const flagDal = (stato) => stato?.passi_fatti?.flag || null
 export const recuperoAttivo = (item) => !!flagDal(item?.stato)
 // tentativi col supporto da quando il flag è acceso (i precedenti restano nello storico ma non contano più)
@@ -402,6 +429,32 @@ export default function RecuperoContiPanel({ books, recuperi, setRecuperi, setBo
   }
   const bloccati = (books || []).filter(b => b.sport_bloccato)
 
+  async function chiuso(it) {
+    if (!window.confirm(`${it.book.nome} · ${it.book.intestatario || ''}: hai CHIUSO il conto?\nSaldo registrato: ${Number(it.book.saldo || 0).toFixed(2).replace('.', ',')} € (prelevalo prima di chiudere).\nTi ricordo di riaprirlo tra ${GIORNI_RIAPERTURA} giorni.`)) return
+    setSalvando(true)
+    const p = { ...(it.stato?.passi_fatti || {}), chiuso: oggi }
+    delete p.flag; delete p.richiamo
+    await aggiorna(it, { passi_fatti: p, attivo_dal: null })
+    await annullaAvvisiFlusso(it.book.id, it.tipo, 'conto chiuso', setAvvisi)
+    setSalvando(false)
+  }
+  async function annullaChiuso(it) {
+    if (!window.confirm(`${it.book.nome} · ${it.book.intestatario || ''}: annullo la chiusura?`)) return
+    setSalvando(true)
+    const p = { ...(it.stato?.passi_fatti || {}) }
+    delete p.chiuso
+    await aggiorna(it, { passi_fatti: p })
+    await annullaAvvisiFlusso(it.book.id, it.tipo, 'chiusura annullata', setAvvisi)
+    setSalvando(false)
+  }
+  async function riaperto(it) {
+    if (!window.confirm(`${it.book.nome} · ${it.book.intestatario || ''}: conto RIAPERTO? "limitato bonus" esce dalla nota.`)) return
+    setSalvando(true)
+    try { await segnaRiaperto(it.book, it.stato, { setBooks, setRecuperi, setAvvisi }) }
+    catch (e) { onError('Errore: ' + e.message) }
+    setSalvando(false)
+  }
+
   const accesi = lista.filter(recuperoAttivo)
   const aSettimana = Math.ceil(accesi.reduce((n, it) => n + operazioniSettimana(it.proto), 0))
   const classeDi = (nome) => { const c = getClasseBook ? getClasseBook(nome) : 'C'; return c === 'A' ? 'A' : c === 'B' || c === 'B_CASINO' ? 'B' : 'C' }
@@ -428,20 +481,29 @@ export default function RecuperoContiPanel({ books, recuperi, setRecuperi, setBo
     const f = nuovoTent[k] || { data: oggi, esito: 'attesa', nota: '' }
     const mov = ultimoMovimento ? ultimoMovimento(it.book.id) : ''
     const giorniFermo = mov ? diffGiorni(mov, oggi) : null
+    const chiudi = daChiudereERiaprire(it.book, it.tipo)
+    const chiusoIl = chiudi ? it.stato?.passi_fatti?.chiuso : null
     return (
       <div key={k} style={{ borderTop: '1px solid rgba(51,65,85,0.5)' }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 4px', fontSize: 12 }}>
-          {accendibile(it) || on
+          {chiudi
+            ? (chiusoIl
+              ? <button style={btn('#22c55e')} disabled={salvando} onClick={() => riaperto(it)}>✅ Riaperto</button>
+              : <button style={btn('#fb923c')} disabled={salvando} onClick={() => chiuso(it)}>🔒 Chiuso</button>)
+            : accendibile(it) || on
             ? <input type="checkbox" checked={on} disabled={salvando} onChange={() => cambiaFlag(it)} title={on ? 'Spegni il recupero' : 'Fai entrare in recupero'} style={{ width: 17, height: 17 }} />
             : <span style={{ width: 17, textAlign: 'center' }}>—</span>}
           <b style={{ color: '#f8fafc', cursor: 'pointer' }} onClick={() => setAperto(isOpen ? null : k)}>{it.book.intestatario || '—'} {isOpen ? '▾' : '▸'}</b>
           <span style={{ color: it.tipo === 'bonus' ? '#f87171' : '#facc15' }}>limitato {it.tipo}</span>
           {nonSiRecupera(it) ? <span style={{ color: '#94a3b8' }}>non si recupera</span> : !proto?.disponibile && <span style={{ color: '#fb923c' }} title={proto?.motivo || ''}>manca scheda</span>}
           <span style={{ color: giorniFermo === null || giorniFermo > GIORNI_ROSSO ? '#f87171' : '#94a3b8' }}>{mov ? `mosso il ${dataIt(mov)} (${giorniFermo} gg)` : 'mai mosso'}</span>
-          <span style={{ marginLeft: 'auto', color: '#64748b' }}>
+          {chiudi && <span style={{ marginLeft: 'auto', color: chiusoIl ? '#94a3b8' : '#fb923c' }}>
+            {chiusoIl ? <>chiuso il {dataIt(chiusoIl)} · riapri dal {dataIt(riapriDal(it.stato))} <button onClick={() => annullaChiuso(it)} disabled={salvando} style={{ marginLeft: 6, background: 'transparent', border: '1px solid rgba(100,116,139,.6)', color: '#94a3b8', borderRadius: 6, fontSize: 10, padding: '0 5px', cursor: 'pointer' }}>annulla</button></> : `da chiudere · saldo ${Number(it.book.saldo || 0).toFixed(2).replace('.', ',')} €`}
+          </span>}
+          {!chiudi && <span style={{ marginLeft: 'auto', color: '#64748b' }}>
             {tentativi.length ? `tentativi ${tentativi.length} · ultimo ${ultimoTent.esito === 'ok' ? 'sbloccato' : ultimoTent.esito === 'no' ? 'rifiutato' : 'in attesa'} ${dataIt(ultimoTent.data)}` : 'nessun tentativo'}
             {on ? ` · acceso dal ${dataIt(flagDal(it.stato))}${pc?.data ? ` · supporto dal ${dataIt(pc.data)}` : pc ? ` · ${pc.motivo}` : ''}` : fatti.richiamo ? ` · richiamo il ${dataIt(fatti.richiamo)}` : ''}
-          </span>
+          </span>}
         </div>
         {isOpen && (
           <div style={{ padding: '4px 14px 12px 30px', fontSize: 12, color: '#cbd5e1' }}>
@@ -495,7 +557,7 @@ export default function RecuperoContiPanel({ books, recuperi, setRecuperi, setBo
   return (
     <div style={{ background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 16, padding: '14px 16px', marginBottom: 16 }}>
       <div style={{ fontSize: 14, fontWeight: 900, color: '#fca5a5' }}>🔧 Recuperi accesi: {accesi.length} su {lista.length} · circa {aSettimana} operazioni a settimana</div>
-      <div style={{ fontSize: 12, color: '#94a3b8', margin: '4px 0 8px' }}>La spunta fa entrare il conto in recupero. Le operazioni di oggi arrivano negli Avvisi. I conti si aggiungono scrivendo "limitato bonus" o "limitato sport" nella nota.</div>
+      <div style={{ fontSize: 12, color: '#94a3b8', margin: '4px 0 8px' }}>La spunta fa entrare il conto in recupero. Lottomatica, Goldbet e Planetwin365 limitati bonus si chiudono e si riaprono dopo {GIORNI_RIAPERTURA} giorni. Le operazioni di oggi arrivano negli Avvisi. I conti si aggiungono scrivendo "limitato bonus" o "limitato sport" nella nota.</div>
       <button style={btn('#94a3b8')} onClick={() => setSoloAccesi(!soloAccesi)}>{soloAccesi ? 'Mostra tutti' : 'Mostra solo gli accesi'}</button>
       {CLASSI.map(([cl, titolo]) => {
         const gruppi = [...perBook.values()].filter(g => classeDi(g.nome) === cl).sort((a, b) => a.nome.localeCompare(b.nome))

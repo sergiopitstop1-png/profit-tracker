@@ -14,7 +14,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { supabase } from '../profit-tracker/supabaseClient'
 import { paroleChiave, motivoAssistenza, togliParola, aggiornaNotaBook, notaDaAttenzionare, pulisciNota, annullaAvvisiFlusso, aggiungiParola, soloParoleChiave, testoExtra, improntaNota, scadenzaNota } from './noteConti'
 import { pianoAvvisi, LIMITE_AVVISI_GIORNO } from './pianoAvvisi' // 03/10/2026: un avviso al giorno
-import { contiInRecupero, avvisiRecuperoConArretrati, avvisiRichiamo, avvisiRiprovaSport, nonScommetteDaNota, togliNonScommette, maxEuroDaNota, togliMaxEuro, limitazioniDaNota, registraEsitoRecupero, recuperoSport } from './RecuperoConti'
+import { contiInRecupero, avvisiRecuperoConArretrati, avvisiRichiamo, avvisiRiprovaSport, avvisiRiapri, segnaRiaperto, nonScommetteDaNota, togliNonScommette, maxEuroDaNota, togliMaxEuro, limitazioniDaNota, registraEsitoRecupero, recuperoSport } from './RecuperoConti'
 
 // ─── PARAMETRI ──────────────────────────────────────────────────────
 export const RIAPERTURE_SETTIMANA = 2      // chiudere e riaprire: massimo 2 conti a settimana
@@ -201,6 +201,7 @@ export default function AvvisiContiPanel({ books, setBooks, avvisi, setAvvisi, r
     // 16/10/2026: "LIMITATO SPORT NON SCOMMETTE" → ogni 60 giorni "riprova a scommettere"
     for (const r of avvisiRiprovaSport(books, recuperi, oggi)) aggiungi(r)
     for (const r of avvisiRichiamo(books, recuperi, oggi)) aggiungi(r)
+    for (const r of avvisiRiapri(books, recuperi, oggi)) aggiungi(r)
 
     const conFlusso = (f) => books.filter(b => paroleChiave(b.note).includes(f) && !apertoPer(f, b.id))
 
@@ -339,6 +340,7 @@ export default function AvvisiContiPanel({ books, setBooks, avvisi, setAvvisi, r
     const book = bookDi(a.book_id)
     const et = book ? `${book.nome} (${book.intestatario || '—'})` : (m.intestatario || '')
     // RECUPERO
+    if (a.tipo === 'recupero' && m.azione === 'riapri' && book) return segnaRiaperto(book, (recuperi || []).find(x => String(x.book_id) === String(book.id) && x.tipo === 'bonus'), { setBooks, setRecuperi, setAvvisi })
     if (a.tipo === 'recupero' && m.azione === 'contatto' && book) {
       const r = await rigaRecupero(book, m.flusso)
       const tentativi = [...(r.tentativi || []), { data: oggi, esito, nota: 'registrato dagli avvisi' }]
