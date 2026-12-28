@@ -241,7 +241,7 @@ export function OggiCard({ children, attiva, onApri }) {
       <button type="button" onClick={() => { apriOggiDaFare().catch(() => { try { window.open('/profit-tracker/da-fare', '_blank') } catch {} }) ; try { if (onApri) onApri() } catch {} }} className={daFare || contaOggi > 0 ? 'oggi-lampeggia' : undefined}
         title={daFare || contaOggi > 0 ? 'Ci sono cose da fare oggi: apri la lista completa in una nuova scheda' : 'Apre in una nuova scheda tutto quello che c\'è da fare oggi, con Fatto e Rimanda'}
         style={{ padding: '10px 16px', borderRadius: 12, border: '1px solid rgba(71,85,105,0.9)', background: 'rgba(15,23,42,0.75)', color: '#e2e8f0', fontWeight: 900, fontSize: 14, cursor: 'pointer' }}>
-        📋 Oggi da fare{contaOggi > 0 ? <span style={{ marginLeft: 8, background: '#ef4444', color: 'white', borderRadius: 999, padding: '1px 8px', fontSize: 12, fontWeight: 900 }}>{contaOggi}</span> : null}
+        🎰 Mantenimento di Oggi{contaOggi > 0 ? <span style={{ marginLeft: 8, background: '#ef4444', color: 'white', borderRadius: 999, padding: '1px 8px', fontSize: 12, fontWeight: 900 }}>{contaOggi}</span> : null}
       </button>
       <button type="button" onClick={() => setAperta(v => !v)}
         title="Finestra rapida: Lucy Trading, promo in scadenza e profilazioni mirate"

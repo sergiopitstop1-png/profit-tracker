@@ -4384,7 +4384,7 @@ function fotografiaOggiDaFare() {
 
   // 27/12/2026: le 10 slot di mantenimento (il "Fatto" della lista vale come movimento, tag 'slot')
   pianoMant10().oggi.forEach(v => {
-    voci.push({ key: `conto|${oggi}|${v.book.id}`, sezione: 'conti', titolo: `${v.book.nome} · ${v.book.intestatario || '—'}`, dettaglio: `Slot da ${stakeMantenimentoProtocolloLucy(v.book)} € (mantenimento)`, tag: 'slot', fatta: v.fattoOggi })
+    voci.push({ key: `conto|${oggi}|${v.book.id}`, sezione: 'conti', titolo: `${v.book.nome} · ${v.book.intestatario || '—'}`, dettaglio: `Slot da ${stakeMantenimentoProtocolloLucy(v.book)} € (mantenimento)`, tag: 'slot', fatta: v.fattoOggi, apri: { url: sitoBook(v.book), nome: v.book.intestatario } })
   })
 
   // avvisi e chat del giorno
@@ -4419,7 +4419,7 @@ useEffect(() => {
   try {
     localStorage.setItem('profittracker_oggi_da_fare', JSON.stringify({ giorno: lucyOggi(), aggiornato: new Date().toISOString(), ...fotografiaOggiDaFare() }))
   } catch { /* spazio pieno o storage bloccato: la pagina mostrerà l'avviso "fotografia mancante" */ }
-}, [books, lucySportProposte, lucySportLoading, lucySportError, lucyLiveProposte, lucyConfermate, lucyDecisioni, avvisiConti, gruppiMirati, fatteMirate, recuperiConti, profiliamoVoci, dashboardSettings, movimentiEsterni, profStandby, sospensioni])
+}, [books, lucySportProposte, lucySportLoading, lucySportError, lucyLiveProposte, lucyConfermate, lucyDecisioni, avvisiConti, gruppiMirati, fatteMirate, recuperiConti, profiliamoVoci, dashboardSettings, movimentiEsterni, profStandby, sospensioni, bookAttivita])
 
 // la pagina "Oggi da fare" può chiedere di preparare le bet (pulsante "⚽ Prepara bet") anche se il Profit Tracker è aperto in un'altra scheda
 const preparaOggiRef = useRef(null)

@@ -3,7 +3,7 @@
 // 27/12/2026: tolto il vecchio scadenzario a 30 giorni: il mantenimento sono le 10 slot al giorno.
 import DaFareClient from './DaFareClient'
 
-export const metadata = { title: 'Oggi da fare · Profit Tracker' }
+export const metadata = { title: 'Mantenimento di Oggi · Profit Tracker' }
 
 export default function DaFarePage() {
   return <DaFareClient />

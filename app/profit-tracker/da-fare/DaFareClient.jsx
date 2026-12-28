@@ -170,6 +170,35 @@ export default function DaFareClient() {
   const slotDaFare = useMemo(() => lista.sezioni.flatMap(x => x.voci).filter(v => v.tag === 'slot'), [lista])
   const daFareOggi = nLista + slotDaFare.length
 
+  // 📱 apre il book sui telefoni: stesso comando del Profit Tracker, lo esegue lo script sul PC
+  const [telefoni, setTelefoni] = useState('')
+  async function apriTelefoni(voci) {
+    const perUrl = new Map()
+    for (const v of voci) {
+      if (!v.apri?.url || !v.apri?.nome) continue
+      if (!perUrl.has(v.apri.url)) perUrl.set(v.apri.url, new Set())
+      perUrl.get(v.apri.url).add(v.apri.nome)
+    }
+    if (!perUrl.size) { setTelefoni('Ricarica il Profit Tracker, poi premi Aggiorna qui.'); return }
+    if (!window.confirm(`Apro sui telefoni?\n\n${voci.map(v => v.titolo).join('\n')}`)) return
+    const comandi = [...perUrl.entries()].map(([url, nomi]) => ({ azione: 'apri', url, intestatari: [...nomi] }))
+    const { data, error } = await supabase.from('comandi_telefoni').insert(comandi).select('id')
+    if (error) { setTelefoni('Comando non inviato: ' + error.message); return }
+    const ids = (data || []).map(r => r.id)
+    setTelefoni('📱 Apertura inviata…')
+    for (let i = 0; i < 40; i++) {
+      await new Promise(r => setTimeout(r, 3000))
+      const { data: c } = await supabase.from('comandi_telefoni').select('stato,esito').in('id', ids)
+      if ((c || []).length === ids.length && c.every(x => x.stato === 'fatto')) {
+        const es = c.flatMap(x => Object.entries(x.esito || {}))
+        const ko = es.filter(([, val]) => val !== 'aperto')
+        setTelefoni(ko.length ? `📱 Aperti ${es.length - ko.length} · non riusciti: ${ko.map(([n, val]) => `${n} (${val})`).join(', ')}` : `📱 Tutto aperto: ${es.length} telefoni`)
+        return
+      }
+    }
+    setTelefoni('📱 Nessuna risposta dal PC dei telefoni (lo script book_lavorati è acceso?)')
+  }
+
   // il Profit Tracker (altra scheda) legge questo numero per scriverlo sul tastino "Oggi da fare"
   useEffect(() => {
     if (caricamento || tabellaMancante) return
@@ -350,6 +379,9 @@ export default function DaFareClient() {
                 style={{ ...btnBase, background: 'rgba(167,139,250,0.15)', color: '#c4b5fd', borderColor: 'rgba(167,139,250,0.55)', opacity: !puoSalvare || occupato ? 0.5 : 1 }}>½ Parziale</button>}
             </div>
           )}
+          {tipo === 'slot' && v.apri && (
+            <button type="button" onClick={() => apriTelefoni([v])} style={{ ...btnBase, background: 'rgba(56,189,248,0.15)', color: '#7dd3fc', borderColor: 'rgba(56,189,248,0.5)' }}>📱 Apri</button>
+          )}
           {tipo === 'slot' && (
             <button type="button" disabled={!puoSalvare || occupato} onClick={() => salva(v, 'fatto')}
               style={{ ...btnBase, background: '#16a34a', color: 'white', opacity: !puoSalvare || occupato ? 0.5 : 1 }}>✓ Fatto</button>
@@ -384,16 +416,19 @@ export default function DaFareClient() {
           <button type="button" onClick={carica} disabled={caricamento} style={{ ...btnBase, marginLeft: 'auto', background: 'rgba(56,189,248,0.15)', color: '#7dd3fc', borderColor: 'rgba(56,189,248,0.5)' }}>{caricamento ? '⏳ Aggiorno…' : '🔄 Aggiorna'}</button>
         </div>
         <style>{`@keyframes attendiLucy { 0%,100% { opacity: 1 } 50% { opacity: .25 } } .attendi-lucy { animation: attendiLucy 1s ease-in-out infinite }`}</style>
-        <h1 style={{ fontSize: 26, fontWeight: 900, margin: '8px 0 2px' }}>📋 Oggi da fare</h1>
+        <h1 style={{ fontSize: 26, fontWeight: 900, margin: '8px 0 2px' }}>🎰 Mantenimento di Oggi</h1>
         <div style={{ color: '#94a3b8', fontSize: 14, textTransform: 'capitalize', marginBottom: 12 }}>{dataLunga(oggi)}</div>
         <div style={card}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(30,41,59,0.9)', borderLeft: '4px solid #fbbf24' }}>
-            <span style={{ fontWeight: 900, fontSize: 15 }}>🎰 Mantenimento di oggi</span>
+            <span style={{ fontWeight: 900, fontSize: 15 }}>Le slot di oggi</span>
             <span style={{ marginLeft: 'auto', color: '#fbbf24', fontWeight: 900, fontSize: 13 }}>{slotDaFare.length} da fare</span>
+            {slotDaFare.length > 0 && <button type="button" onClick={() => apriTelefoni(slotDaFare)} style={{ ...btnBase, background: '#0284c7', color: 'white' }}>📱 Apri tutti ({slotDaFare.length})</button>}
           </div>
+          {telefoni && <div style={{ padding: '8px 14px', fontSize: 13, color: '#7dd3fc' }}>{telefoni}</div>}
           {slotDaFare.map(v => <React.Fragment key={v.key}>{riga(v, 'slot')}</React.Fragment>)}
           {!fotoDiOggi && <div style={{ padding: '10px 14px', fontSize: 13, color: '#94a3b8' }}>Apri il Profit Tracker per preparare le slot di oggi.</div>}
         </div>
+        {(t.daFare + t.fatte + t.rimandate) > 0 && <>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <h2 style={{ fontWeight: 800 }}>Altre attività</h2>
           <a href="/profit-tracker/admin-review" style={{ marginLeft: 'auto', color: '#7dd3fc', fontSize: 13 }}>Registro completo</a>
@@ -403,6 +438,7 @@ export default function DaFareClient() {
           {chip(`${t.fatte} fatte`, '#4ade80')}
           {chip(`${t.rimandate} rimandate`, '#94a3b8')}
         </div>
+        </>}
 
         {tabellaMancante && (
           <div style={{ ...card, borderColor: 'rgba(248,113,113,0.7)', padding: '12px 14px', color: '#fecaca', fontSize: 13.5, lineHeight: 1.5 }}>
