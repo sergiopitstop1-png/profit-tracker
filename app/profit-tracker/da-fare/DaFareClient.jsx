@@ -13,6 +13,7 @@
 // ════════════════════════════════════════════════════════════════════
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import VersaRapido, { euro } from './VersaRapido'   // 29/12/2026: versamento dalle slot
 import { ricordaPosizioneFinestra } from '../../../lib/finestraOggiDaFare'   // 14/10/2026: finestra separata, ricorda dove l'hai messa
 import { costruisciLista, dataIso, domaniIso, dataIt, dataLunga, rinvioValido, aggiungiGiorni, vociMasaniello, vociSchedaMasaniello, vociPromo, SEZIONI_FOCUS, SEZIONI_NASCOSTE } from '../../../lib/oggiDaFare'
 import { eventiDalleBet, usoConti } from '../../components/RecuperiPronox'
@@ -169,6 +170,23 @@ export default function DaFareClient() {
   // le 10 slot di mantenimento arrivano dalla fotografia del Profit Tracker
   const slotDaFare = useMemo(() => lista.sezioni.flatMap(x => x.voci).filter(v => v.tag === 'slot'), [lista])
   const daFareOggi = nLista + slotDaFare.length
+
+  // 💶 saldo di ogni conto delle slot e versamento rapido (29/12/2026)
+  const bookIdSlot = (v) => String(v.key).split('|')[2]
+  const [versa, setVersa] = useState(null)          // key della slot con il riquadro Versa aperto
+  const [saldi, setSaldi] = useState({})            // { bookId: saldo }
+  const [esitoVersa, setEsitoVersa] = useState('')
+  const idSlot = slotDaFare.map(bookIdSlot).join(',')
+  useEffect(() => {
+    if (!idSlot) return
+    const leggi = async () => {
+      const { data } = await supabase.from('books').select('id,saldo').in('id', idSlot.split(','))
+      if (data) setSaldi(Object.fromEntries(data.map(b => [String(b.id), b.saldo])))
+    }
+    leggi()
+    window.addEventListener('focus', leggi)
+    return () => window.removeEventListener('focus', leggi)
+  }, [idSlot, foto])
 
   // 📱 apre il book sui telefoni: stesso comando del Profit Tracker, lo esegue lo script sul PC
   const [telefoni, setTelefoni] = useState('')
@@ -344,7 +362,7 @@ export default function DaFareClient() {
               {v.tag ? <span style={{ background: 'rgba(100,116,139,0.25)', color: '#cbd5e1', borderRadius: 6, padding: '1px 7px', fontSize: 10.5, fontWeight: 800, marginRight: 7, textDecoration: 'none', display: 'inline-block' }}>{String(v.tag).toUpperCase()}</span> : null}
               {v.titolo}
             </div>
-            {v.dettaglio ? <div style={{ fontSize: 12.5, color: '#94a3b8', marginTop: 2, lineHeight: 1.4 }}>{v.dettaglio}</div> : null}
+            {v.dettaglio ? <div style={{ fontSize: 12.5, color: '#94a3b8', marginTop: 2, lineHeight: 1.4 }}>{v.dettaglio}{tipo === 'slot' && saldi[bookIdSlot(v)] != null ? <> · saldo <b style={{ color: '#4ade80' }}>{euro(saldi[bookIdSlot(v)])}</b></> : null}</div> : null}
             {v.sezione === 'promo' && v.promoCerca !== undefined ? (
               <div style={{ marginTop: 5 }}>
                 {v.notaPromo
@@ -381,6 +399,9 @@ export default function DaFareClient() {
           )}
           {tipo === 'slot' && v.apri && (
             <button type="button" onClick={() => apriTelefoni([v])} style={{ ...btnBase, background: 'rgba(56,189,248,0.15)', color: '#7dd3fc', borderColor: 'rgba(56,189,248,0.5)' }}>📱 Apri</button>
+          )}
+          {tipo === 'slot' && (
+            <button type="button" onClick={() => { setEsitoVersa(''); setVersa(versa === v.key ? null : v.key) }} style={{ ...btnBase, background: 'rgba(34,197,94,0.15)', color: '#86efac', borderColor: 'rgba(34,197,94,0.5)' }}>💶 Versa</button>
           )}
           {tipo === 'slot' && (
             <button type="button" disabled={!puoSalvare || occupato} onClick={() => salva(v, 'fatto')}
@@ -425,7 +446,13 @@ export default function DaFareClient() {
             {slotDaFare.length > 0 && <button type="button" onClick={() => apriTelefoni(slotDaFare)} style={{ ...btnBase, background: '#0284c7', color: 'white' }}>📱 Apri tutti ({slotDaFare.length})</button>}
           </div>
           {telefoni && <div style={{ padding: '8px 14px', fontSize: 13, color: '#7dd3fc' }}>{telefoni}</div>}
-          {slotDaFare.map(v => <React.Fragment key={v.key}>{riga(v, 'slot')}</React.Fragment>)}
+          {esitoVersa && <div style={{ padding: '8px 14px', fontSize: 13, color: '#86efac', fontWeight: 700 }}>{esitoVersa}</div>}
+          {slotDaFare.map(v => <React.Fragment key={v.key}>
+            {riga(v, 'slot')}
+            {versa === v.key && <VersaRapido bookId={bookIdSlot(v)} importoProposto={Number((String(v.dettaglio).match(/Slot da (\d+(?:\.\d+)?)/) || [])[1]) || ''}
+              onChiudi={() => setVersa(null)}
+              onFatto={(saldo, testo) => { setSaldi(p => ({ ...p, [bookIdSlot(v)]: saldo })); setEsitoVersa(testo); setVersa(null) }} />}
+          </React.Fragment>)}
           {!fotoDiOggi && <div style={{ padding: '10px 14px', fontSize: 13, color: '#94a3b8' }}>Apri il Profit Tracker per preparare le slot di oggi.</div>}
         </div>
         {(t.daFare + t.fatte + t.rimandate) > 0 && <>
