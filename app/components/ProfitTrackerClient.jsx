@@ -349,6 +349,7 @@ const [profStandby, setProfStandbyStato] = useState(true)
 PROF_STANDBY = profStandby
 // movimenti che non stanno in lucy_bet_confermate: slot segnate da "Oggi da fare" e sessioni live
 const [movimentiEsterni, setMovimentiEsterni] = useState(null)
+const [rinviiSlot, setRinviiSlot] = useState(() => new Map())   // 29/12/2026: slot rimandate o sito offline
 // servizi software sospesi (righe 'impostazione|servizio|<chiave>' in oggi_da_fare_stato)
 const [sospensioni, setSospensioni] = useState({})
 impostaSospensioni(sospensioni)
@@ -366,11 +367,13 @@ useEffect(() => {
   const carica = async () => {
     try {
       const da = aggiungiGiorniLucy(new Date().toLocaleDateString('sv-SE'), -400)
-      const [imp, lista, live] = await Promise.all([
+      const [imp, lista, live, rinv] = await Promise.all([
         supabase.from('oggi_da_fare_stato').select('chiave').eq('chiave', CHIAVE_PROF_ATTIVA),
         supabase.from('oggi_da_fare_stato').select('chiave,giorno').eq('stato', 'fatto').like('chiave', 'conto|%').gte('giorno', da),
         supabase.from('live_sessioni').select('giorno,partecipanti').gte('giorno', da),
+        supabase.from('oggi_da_fare_stato').select('chiave,giorno,rimanda_a').eq('stato', 'rimandato').eq('tag', 'slot').order('giorno', { ascending: true }),
       ])
+      if (!rinv.error) setRinviiSlot(new Map((rinv.data || []).map(r => [String(r.chiave).split('|')[2], { giorno: r.giorno, a: r.rimanda_a }])))
       if (!imp.error) setProfStandbyStato(!(imp.data || []).length)
       const out = []
       for (const r of lista.data || []) out.push({ id: String(r.chiave).split('|')[2], data: r.giorno })
@@ -3804,7 +3807,7 @@ function movimentiConti() {
 }
 function pianoMant10() {
   return pianoMantenimento({
-    books, movimenti: movimentiConti(), oggi: lucyOggi(),
+    books, movimenti: movimentiConti(), oggi: lucyOggi(), rinvii: rinviiSlot,
     mirateIds: new Set((gruppiMirati || []).flatMap(g => (g.conti || []).map(String))),
     escludi: b => b.profilo_livello === 'dormiente' || /\bchius[oa]\b/i.test(String(b.note || '')) && !/chiuder\w*\s+e\s+riaprir/i.test(String(b.note || ''))
       || recuperiConti.some(r => String(r.book_id) === String(b.id) && recuperoAttivo({ stato: r }) && limitazioniDaNota(b.note).includes(r.tipo)) || daChiudereERiaprire(b) || (!PROF_STANDBY && b.profilo_livello === 'attivo') || clienteTerminato(b.intestatario),
@@ -4387,7 +4390,7 @@ useEffect(() => {
   try {
     localStorage.setItem('profittracker_oggi_da_fare', JSON.stringify({ giorno: lucyOggi(), aggiornato: new Date().toISOString(), ...fotografiaOggiDaFare() }))
   } catch { /* spazio pieno o storage bloccato: la pagina mostrerà l'avviso "fotografia mancante" */ }
-}, [books, lucySportProposte, lucySportLoading, lucySportError, lucyLiveProposte, lucyConfermate, lucyDecisioni, avvisiConti, gruppiMirati, fatteMirate, recuperiConti, profiliamoVoci, dashboardSettings, movimentiEsterni, profStandby, sospensioni, bookAttivita])
+}, [books, lucySportProposte, lucySportLoading, lucySportError, lucyLiveProposte, lucyConfermate, lucyDecisioni, avvisiConti, gruppiMirati, fatteMirate, recuperiConti, profiliamoVoci, dashboardSettings, movimentiEsterni, rinviiSlot, profStandby, sospensioni, bookAttivita])
 
 // la pagina "Oggi da fare" può chiedere di preparare le bet (pulsante "⚽ Prepara bet") anche se il Profit Tracker è aperto in un'altra scheda
 const preparaOggiRef = useRef(null)

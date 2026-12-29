@@ -404,6 +404,14 @@ export default function DaFareClient() {
             <button type="button" onClick={() => { setEsitoVersa(''); setVersa(versa === v.key ? null : v.key) }} style={{ ...btnBase, background: 'rgba(34,197,94,0.15)', color: '#86efac', borderColor: 'rgba(34,197,94,0.5)' }}>💶 Versa</button>
           )}
           {tipo === 'slot' && (
+            <button type="button" disabled={!puoSalvare || occupato} onClick={() => salva({ ...v, dettaglio: `Sito offline il ${dataIt(oggi)}` }, 'rimandato', domaniIso(oggi))} title="Non conta come giocata: torna domani"
+              style={{ ...btnBase, background: 'rgba(248,113,113,0.15)', color: '#fca5a5', borderColor: 'rgba(248,113,113,0.55)', opacity: !puoSalvare || occupato ? 0.5 : 1 }}>🚫 Offline</button>
+          )}
+          {tipo === 'slot' && (
+            <button type="button" disabled={!puoSalvare || occupato} onClick={() => setRinvio(aperto ? null : { key: v.key, data: domaniIso(oggi) })} title="Non conta come giocata: torna il giorno che scegli"
+              style={{ ...btnBase, background: aperto ? '#78350f' : 'rgba(251,191,36,0.15)', color: '#fcd34d', borderColor: 'rgba(251,191,36,0.55)', opacity: !puoSalvare || occupato ? 0.5 : 1 }}>⏭ Rimanda</button>
+          )}
+          {tipo === 'slot' && (
             <button type="button" disabled={!puoSalvare || occupato} onClick={() => salva(v, 'fatto')}
               style={{ ...btnBase, background: '#16a34a', color: 'white', opacity: !puoSalvare || occupato ? 0.5 : 1 }}>✓ Fatto</button>
           )}
