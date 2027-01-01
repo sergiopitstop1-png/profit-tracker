@@ -357,10 +357,11 @@ export default function DashboardTab({
               </div>
             ))}
 
+            {/* 02/01/2027 (Sergio): recuperi in GIALLO pieno, perché quelli dell'1/1 sono passati inosservati */}
             {(recuperiOggi || []).map(r => (
-              <div key={'rec-' + r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', color: r.ritardo > 0 ? '#ff4444' : '#fdba74' }}>
-                <span>🔧 [RECUPERO] {r.chi.toUpperCase()} — {r.titolo}{r.ritardo > 0 ? ` — IN RITARDO DI ${r.ritardo} GIORN${r.ritardo === 1 ? 'O' : 'I'}` : ' — DA FARE OGGI'}</span>
-                <button onClick={r.fatto || r.apri} style={{ padding: '2px 10px', borderRadius: 8, border: `1px solid ${r.fatto ? 'rgba(34,197,94,0.6)' : 'rgba(253,186,116,0.6)'}`, background: r.fatto ? 'rgba(34,197,94,0.15)' : 'rgba(253,186,116,0.15)', color: r.fatto ? '#86efac' : '#fdba74', fontWeight: 800, fontSize: 12, cursor: 'pointer', lineHeight: 1.6 }}>
+              <div key={'rec-' + r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: '#facc15', color: '#111827', fontWeight: 900, borderRadius: 8, borderLeft: `8px solid ${r.ritardo > 0 ? '#dc2626' : '#ea580c'}`, padding: '3px 10px', margin: '4px 0' }}>
+                <span>🔧 [RECUPERO] {r.chi.toUpperCase()} — {r.titolo}{r.ritardo > 0 ? <span style={{ background: '#dc2626', color: '#fff', borderRadius: 6, padding: '1px 8px', marginLeft: 8 }}>IN RITARDO DI {r.ritardo} GIORN{r.ritardo === 1 ? 'O' : 'I'}</span> : ' — DA FARE OGGI'}</span>
+                <button onClick={r.fatto || r.apri} style={{ padding: '2px 10px', borderRadius: 8, border: '1px solid #111827', background: r.fatto ? '#15803d' : '#111827', color: '#fff', fontWeight: 800, fontSize: 12, cursor: 'pointer', lineHeight: 1.6 }}>
                   {r.fatto ? '✅ Fatto' : r.etichettaApri}
                 </button>
               </div>
