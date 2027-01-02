@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
 
   if (!prova && ora === 18 && èUltimoDelMese(giorno)) {
     const anno = giorno.endsWith('-12-31')
-    const t = await telegramTesto(`🕛 Stasera a mezzanotte il Profit Tracker chiude ${anno ? `l'ANNO ${giorno.slice(0, 4)}` : 'il mese'}.\nAggiorna prima i saldi di book e wallet e segna "Pagato" quello che hai pagato: la fotografia usa i dati registrati a quell'ora.`)
+    const t = await telegramTesto(`🕛 Stasera a mezzanotte il Profit Tracker chiude ${anno ? `l'ANNO ${giorno.slice(0, 4)}` : 'il mese'}.\nAggiorna prima i saldi di book e wallet e segna "Pagato" quello che hai pagato: la fotografia usa i dati registrati a quell'ora. Tieni aperto il Profit Tracker qualche minuto: così salva anche l'accantonato per la cassa libera.`)
     return NextResponse.json({ ok: t.ok, promemoria: true })
   }
 
@@ -61,6 +61,8 @@ export async function GET(req: NextRequest) {
   const t = await telegramTesto([
     `🔒 ${annuale ? `ANNO ${periodo.slice(0, 4)} CHIUSO` : `Chiusura ${periodo} fatta`}${data.in_ritardo ? ' — ⚠️ IN RITARDO: i saldi non sono quelli di mezzanotte' : ''}`,
     `Cassa: ${euro(data.cassa)}`,
+    ...(data.cassa_libera != null ? [`Cassa libera: ${euro(data.cassa_libera)} (accantonato ${euro(data.accantonato)} + spese previste ${euro(data.spese_previste)})`] : (periodo >= '2027-01' ? ['⚠️ Cassa libera NON calcolata: l\'app non ha mai salvato l\'accantonato (esegui supabase/cassa_libera.sql e apri il Profit Tracker).'] : [])),
+    ...(data.detrazioni_aggiornate && Date.now() - new Date(data.detrazioni_aggiornate).getTime() > 36 * 3600 * 1000 ? [`⚠️ L'accantonato è stato aggiornato l'ultima volta il ${new Date(data.detrazioni_aggiornate).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}: potrebbe non essere quello di mezzanotte.`] : []),
     `Prelievi dell'anno: ${euro(data.prelievi_anno)}`,
     ...(annuale ? [`Il ${Number(periodo.slice(0, 4)) + 1} parte da zero, con apertura ${euro(data.cassa)}.`, 'Scarica l\'Excel in Profit Tracker → Periodi.'] : []),
   ].join('\n'))

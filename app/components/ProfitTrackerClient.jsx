@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import { supabase } from '../profit-tracker/supabaseClient'
@@ -2917,18 +2917,21 @@ async function updateProfiloLivello(bookId, livello, variante = null) {
       const baseCashMonth = aperturaAnno(weeklySnapshots, anno).valore
       const profit = totalCash + externalWithdrawals - baseCashMonth
 
-      const { error } = await supabase
+      const riga = {
+        snapshot_date: snapshotDate,
+        total_cash: totalCash,
+        external_withdrawals: externalWithdrawals,
+        base_cash_month: baseCashMonth,
+        profit: profit
+      }
+      // 02/01/2027: insieme al periodo si salvano accantonato e spese previste di adesso (servono al Cash Flow sulla cassa libera).
+      // Se l'SQL supabase/cassa_libera.sql non è ancora stato eseguito, le colonne non esistono: si salva come prima.
+      let { error } = await supabase
         .from('weekly_snapshots')
-        .upsert(
-          [{
-            snapshot_date: snapshotDate,
-            total_cash: totalCash,
-            external_withdrawals: externalWithdrawals,
-            base_cash_month: baseCashMonth,
-            profit: profit
-          }],
-          { onConflict: 'snapshot_date' }
-        )
+        .upsert([{ ...riga, accantonato: Math.round(Number(accantonamentiDaPagareTotale || 0) * 100) / 100, spese_previste: Math.round(Number(prelievoDelMese || 0) * 100) / 100 }], { onConflict: 'snapshot_date' })
+      if (error && /accantonato|spese_previste/.test(error.message || '')) {
+        ;({ error } = await supabase.from('weekly_snapshots').upsert([riga], { onConflict: 'snapshot_date' }))
+      }
 
       if (error) throw error
 
@@ -2941,7 +2944,7 @@ async function updateProfiloLivello(bookId, livello, variante = null) {
     }
   }
 // 28/11/2026: i conti per anno stanno in lib/contiAnno.js (i numeri del 2026 sono calcolati come prima)
-const periodiConti = useMemo(() => calcolaPeriodi(weeklySnapshots), [weeklySnapshots])
+const periodiConti = useMemo(() => calcolaPeriodi(weeklySnapshots, dashboardSettings), [weeklySnapshots, dashboardSettings])   // 02/01/2027: dal 2027 il Cash Flow è sulla cassa libera
 
 const weeklyChartData = useMemo(() => periodiConti.map(item => ({
   name: new Date(item.snapshot_date).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: '2-digit' }),
@@ -7997,6 +8000,37 @@ const cassaDisponibile =
   prelievoDelMese -
   accantonamentiDaPagareTotale
 
+// 02/01/2027 · CASSA LIBERA NEI PERIODI: l'app scrive sul server accantonato e spese previste (le detrazioni della Cassa disponibile)
+// ogni volta che cambiano e ogni 20 minuti finché è aperta; la chiusura di mezzanotte le legge e le salva nel periodo.
+// Scrive solo l'admin (il server risponde 403 agli altri e da lì in poi smetto di provarci).
+const detrazAccantonato = Math.round(Number(accantonamentiDaPagareTotale || 0) * 100) / 100
+const detrazSpese = Math.round(Number(prelievoDelMese || 0) * 100) / 100
+const detrazioniPronte = !loading && dashboardSettings.id != null
+const detrazioniRef = useRef({ accantonato: 0, spese_previste: 0, pronte: false, vietato: false })
+detrazioniRef.current.accantonato = detrazAccantonato
+detrazioniRef.current.spese_previste = detrazSpese
+detrazioniRef.current.pronte = detrazioniPronte
+const inviaDetrazioni = useCallback(async () => {
+  const d = detrazioniRef.current
+  if (!d.pronte || d.vietato) return
+  try {
+    const r = await fetch('/api/accantonato', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accantonato: d.accantonato, spese_previste: d.spese_previste }) })
+    if (r.status === 403 || r.status === 401) d.vietato = true
+    else if (!r.ok) console.warn('Detrazioni non salvate:', (await r.json().catch(() => ({}))).error || r.status)
+  } catch { /* rete assente: riprovo al prossimo giro */ }
+}, [])
+useEffect(() => {
+  if (!detrazioniPronte) return
+  const t = setTimeout(inviaDetrazioni, 4000)
+  return () => clearTimeout(t)
+}, [detrazioniPronte, detrazAccantonato, detrazSpese, inviaDetrazioni])
+useEffect(() => {
+  const ogni20 = setInterval(inviaDetrazioni, 20 * 60 * 1000)
+  const alRitorno = () => { if (document.visibilityState === 'visible') inviaDetrazioni() }
+  document.addEventListener('visibilitychange', alRitorno)
+  return () => { clearInterval(ogni20); document.removeEventListener('visibilitychange', alRitorno) }
+}, [inviaDetrazioni])
+
 const targetCassa = Number(dashboardSettings.target_cassa || 0)
 const mancaAlTarget = targetCassa > 0 ? targetCassa - cassaDisponibile : 0
 const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
@@ -8991,7 +9025,7 @@ const targetRaggiunto = targetCassa > 0 && cassaDisponibile >= targetCassa
         )}
         {activeTab === 'masaniello' && <Masaniello />}
         {activeTab === 'periodi' && (
-          <PeriodiTab periodi={periodiConti} snapshots={weeklySnapshots} formatCurrency={formatCurrency} formatDate={formatDate}
+          <PeriodiTab periodi={periodiConti} snapshots={weeklySnapshots} impostazioni={dashboardSettings} formatCurrency={formatCurrency} formatDate={formatDate}
             stili={{ tabContent, sectionTopBar, sectionTitle, sectionDescription, statCard, statLabel, statValue, statSub, panel, panelHeader, panelTitle, panelSubtitle, tableWrap, tableLarge, th, td, tdStrong, tr }} />
         )}
        {activeTab === 'profilazione' && (() => {

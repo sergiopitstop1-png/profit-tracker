@@ -1,9 +1,9 @@
 "use client";
 // 28/11/2026 · TAB PERIODI per anno: ogni anno riparte da zero; l'archivio si scarica in Excel.
 import React, { useState } from 'react'
-import { totaliAnno, aperturaAnno, oggiRoma } from '../../lib/contiAnno'
+import { totaliAnno, aperturaAnno, aperturaLiberaAnno, ANNO_CASSA_LIBERA, oggiRoma } from '../../lib/contiAnno'
 
-export default function PeriodiTab({ periodi, snapshots, formatCurrency, formatDate, stili }) {
+export default function PeriodiTab({ periodi, snapshots, impostazioni = {}, formatCurrency, formatDate, stili }) {
   const { tabContent, sectionTopBar, sectionTitle, sectionDescription, statCard, statLabel, statValue, statSub, panel, panelHeader, panelTitle, panelSubtitle, tableWrap, tableLarge, th, td, tdStrong, tr } = stili
   const annoOggi = Number(oggiRoma().slice(0, 4))
   const anni = [...new Set([annoOggi, ...periodi.map(p => p.anno)])].sort((a, b) => b - a)
@@ -13,6 +13,10 @@ export default function PeriodiTab({ periodi, snapshots, formatCurrency, formatD
   const righe = periodi.filter(p => p.anno === anno)
   const totali = totaliAnno(periodi, anno)
   const apertura = aperturaAnno(snapshots, anno)
+  // 02/01/2027: dal 2027 il Cash Flow è la variazione della cassa libera (cassa - accantonamenti - spese previste del mese)
+  const liberaAnno = anno >= ANNO_CASSA_LIBERA
+  const aperturaLibera = liberaAnno ? aperturaLiberaAnno(snapshots, anno, impostazioni) : null
+  const senzaDetrazioni = liberaAnno && righe.some(p => !p.cashFlowLibero)
   const chiuso = anno < annoOggi && snapshots.some(s => s.snapshot_date === `${anno}-12-31`)
 
   async function scaricaArchivio() {
@@ -67,8 +71,15 @@ export default function PeriodiTab({ periodi, snapshots, formatCurrency, formatD
         {riquadro('Cassa di apertura', apertura.valore, anno <= 2026 ? 'Base del calcolo del profitto' : `Chiusura del 31/12/${anno - 1}`)}
         {riquadro(`Profitto ${anno}`, totali.profitto, 'Somma dei periodi', true)}
         {riquadro(`Prelievi ${anno}`, totali.prelievi, 'Uscite verso l\'esterno nei periodi')}
-        {riquadro(`Cash Flow ${anno}`, totali.cashFlow, 'Profitto − prelievi', true)}
+        {liberaAnno && riquadro('Cassa libera di apertura', aperturaLibera ? aperturaLibera.valore : 0, aperturaLibera ? `Cassa ${formatCurrency(apertura.valore)} − detrazioni ${formatCurrency(aperturaLibera.detrazioni)}` : 'Non calcolabile: mancano le detrazioni di apertura')}
+        {riquadro(`Cash Flow ${anno}`, totali.cashFlow, liberaAnno ? 'Variazione della cassa libera' : 'Profitto − prelievi', true)}
       </div>
+
+      {senzaDetrazioni && (
+        <div style={{ color: '#fbbf24', fontSize: 13, fontWeight: 700, marginBottom: 10 }}>
+          * Periodo senza accantonato salvato o senza apertura libera: il Cash Flow segnato con asterisco è quello sulla cassa lorda.
+        </div>
+      )}
 
       <div style={panel}>
         <div style={panelHeader}>
@@ -81,7 +92,7 @@ export default function PeriodiTab({ periodi, snapshots, formatCurrency, formatD
           <table style={tableLarge}>
             <thead>
               <tr>
-                {['ID', 'Data periodo', 'Ora salvataggio', 'Cassa totale', 'Prelievi (periodo)', 'Profitto', 'Cash Flow'].map(t => <th key={t} style={th}>{t}</th>)}
+                {['ID', 'Data periodo', 'Ora salvataggio', 'Cassa totale', ...(liberaAnno ? ['Accantonato e spese', 'Cassa libera'] : []), 'Prelievi (periodo)', 'Profitto', 'Cash Flow'].map(t => <th key={t} style={th}>{t}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -91,9 +102,11 @@ export default function PeriodiTab({ periodi, snapshots, formatCurrency, formatD
                   <td style={td}>{s.snapshot_date || '-'}</td>
                   <td style={td}>{s._fisso ? '-' : formatDate(s.created_at)}</td>
                   <td style={td}>{formatCurrency(s.total_cash)}</td>
+                  {liberaAnno && <td style={td}>{s.detrazioni == null ? '—' : formatCurrency(s.detrazioni)}</td>}
+                  {liberaAnno && <td style={td}>{s.cassaLibera == null ? '—' : formatCurrency(s.cassaLibera)}</td>}
                   <td style={td}>{formatCurrency(s.prelieviPeriodo)}</td>
                   <td style={tdStrong}>{formatCurrency(s.profittoPeriodo)}</td>
-                  <td style={{ ...tdStrong, color: s.cashFlowPeriodo >= 0 ? '#4ade80' : '#f87171' }}>{formatCurrency(s.cashFlowPeriodo)}</td>
+                  <td style={{ ...tdStrong, color: s.cashFlowPeriodo >= 0 ? '#4ade80' : '#f87171' }}>{formatCurrency(s.cashFlowPeriodo)}{liberaAnno && !s.cashFlowLibero ? ' *' : ''}</td>
                 </tr>
               ))}
             </tbody>
